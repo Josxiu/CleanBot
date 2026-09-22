@@ -82,6 +82,7 @@ Las fichas de prueba (PA-01 a PA-09) y la matriz de trazabilidad requisito–pru
 ## Estructura del repositorio
 
 
+```
 CleanBot/
 ├── docs/
 │   ├── entrega1/     # Propuesta inicial
@@ -89,4 +90,5 @@ CleanBot/
 ├── hardware/         # Esquemáticos y lista de materiales (próximamente)
 ├── firmware/         # Código en C con el Pico SDK (próximamente)
 └── README.md
+```
 
