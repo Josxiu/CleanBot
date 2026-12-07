@@ -1,4 +1,4 @@
-/* Prueba en placa de Wi-Fi Pico W: conexion STA y servidor HTTP GET / (PA-05). */
+/* Prueba del puente Wi-Fi: trayectoria simulada por UART a la ESP32 y alerta de deposito (PA-05). */
 #include <stdio.h>
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
@@ -61,14 +61,14 @@ static void paso_simulacion(void) {
 static void iniciar(void) {
     stdio_init_all();
     sleep_ms(2000);
-    printf("Prueba Wi-Fi Pico W (servidor HTTP GET / en puerto 80)\n");
+    printf("Prueba Wi-Fi por ESP32 (trayectoria simulada, alerta a los 10 s)\n");
 
     sim.modo = MODO_LIMPIEZA;
     sim.alerta = ALERTA_NINGUNA;
     wifi_actualizar_estado(&sim);
 
     if (!wifi_iniciar()) {
-        printf("ERROR: revisa WIFI_SSID y WIFI_PASS en include/wifi_config.h\n");
+        printf("ERROR: no hay canal DMA libre para la UART de la ESP32\n");
     }
 
     systick_configurar(clock_get_hz(clk_sys) / 1000u * PERIODO_BASE_MS);

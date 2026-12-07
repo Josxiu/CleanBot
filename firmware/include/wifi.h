@@ -1,20 +1,20 @@
-/* Subsistema Wi-Fi nativo de la Pico W: modo STA, pagina HTTP (GET /) y trayectoria por UDP. */
+/* Subsistema Wi-Fi por puente ESP32: estado por UART, la ESP lo pasa al PC (UDP y HTTP). */
 #ifndef WIFI_H
 #define WIFI_H
 
 #include <stdbool.h>
 #include "navegacion.h"
 
-/* Inicializa CYW43, empieza a conectarse sin esperar y abre el servidor HTTP en puerto 80. */
+/* Inicia la UART hacia la ESP32 y el canal DMA que la alimenta. */
 bool wifi_iniciar(void);
 
-/* Atiende lwIP, revisa la conexion y manda la trayectoria cada 100 ms (con flag_wifi). */
+/* Manda una linea de estado cada WIFI_ENVIO_PERIODO_MS (con flag_wifi). */
 void wifi_atender(void);
 
-/* Actualiza los datos de la pagina GET / y de la trayectoria. */
+/* Actualiza los datos que se mandan a la ESP32. */
 void wifi_actualizar_estado(const navegacion_estado_t *e);
 
-/* Indica si el enlace Wi-Fi STA esta activo. */
+/* Indica si la UART hacia la ESP32 quedo lista. */
 bool wifi_conectado(void);
 
 #endif /* WIFI_H */

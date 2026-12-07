@@ -1,9 +1,10 @@
 """Receptor UDP del CleanBot: dibuja en vivo la trayectoria, las RPM y el PWM de las
 ruedas, y lo guarda en CSV.
 
-La Pico W manda cada 100 ms, en difusion a toda la red, una linea:
-    seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b
-(el firmware anterior manda solo los 7 primeros campos; tambien se acepta).
+La ESP32 puente reenvia cada 100 ms, en difusion a toda la red, la linea de la Pico:
+    seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,tof_mm,tof,borde
+(tambien se aceptan las lineas de firmwares anteriores, de 7 o 13 campos).
+borde: 0 = piso, 1 = vacio a la izquierda, 2 = a la derecha, 3 = ambos.
 Las RPM van en el sentido del carro: positivo = hacia adelante en las dos ruedas.
 
 Uso:
@@ -12,7 +13,7 @@ Uso:
     python trayectoria_udp.py --puerto 6000
 
 En Windows, la primera vez aparece el aviso del firewall: permitir Python en
-redes privadas. El PC y la Pico deben estar en la misma red (p. ej. el hotspot).
+redes privadas. El PC y la ESP32 deben estar en la misma red (p. ej. el hotspot).
 No hace falta configurar ninguna IP. El CSV queda en herramientas/datos/.
 """
 import argparse
@@ -31,13 +32,14 @@ LARGO_FLECHA_MM = 120.0   # tamano de la flecha que indica el rumbo
 VENTANA_S = 30.0          # segundos que se ven en las graficas de RPM y PWM
 CARPETA_DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos")
 COLUMNAS = ["seq", "t_ms", "x_mm", "y_mm", "yaw_deg", "modo", "alerta",
-            "meta_a", "rpm_a", "meta_b", "rpm_b", "pwm_a", "pwm_b"]
+            "meta_a", "rpm_a", "meta_b", "rpm_b", "pwm_a", "pwm_b", "tof_mm", "tof", "borde"]
+NOMBRE_BORDE = {0: "piso", 1: "vacio IZQ", 2: "vacio DER", 3: "vacio AMBOS"}
 
 
 def parsear(linea):
     """Convierte una linea CSV en dict; devuelve None si viene mal formada."""
     partes = linea.strip().split(",")
-    if len(partes) not in (7, 13):
+    if len(partes) not in (7, 13, 16):
         return None
     try:
         m = {
@@ -49,9 +51,13 @@ def parsear(linea):
             "modo": partes[5],
             "alerta": partes[6],
         }
-        if len(partes) == 13:
+        if len(partes) >= 13:
             (m["meta_a"], m["rpm_a"], m["meta_b"], m["rpm_b"],
-             m["pwm_a"], m["pwm_b"]) = (float(v) for v in partes[7:])
+             m["pwm_a"], m["pwm_b"]) = (float(v) for v in partes[7:13])
+        if len(partes) == 16:
+            m["tof_mm"] = int(partes[13])
+            m["tof"] = partes[14]
+            m["borde"] = int(partes[15])
         return m
     except ValueError:
         return None
@@ -159,6 +165,8 @@ def main():
                 while serie["t"] and serie["t"][0] < t - VENTANA_S:
                     for d in serie.values():
                         d.popleft()
+            if "tof" in m:
+                fila += [m["tof_mm"], m["tof"], m["borde"]]
             escritor.writerow(fila)
 
     def actualizar(_cuadro):
@@ -205,6 +213,9 @@ def main():
         if "rpm_a" in m:
             ruedas = (f"\nA: {m['rpm_a']:.0f} RPM ({m['pwm_a']:.0f} %)   "
                       f"B: {m['rpm_b']:.0f} RPM ({m['pwm_b']:.0f} %)")
+        if "tof" in m:
+            ruedas += (f"\nToF: {m['tof']} {m['tof_mm']} mm   "
+                       f"borde: {NOMBRE_BORDE.get(m['borde'], m['borde'])}")
         texto.set_text(
             f"t={m['t_ms'] / 1000:.1f} s  modo={m['modo']}  alerta={m['alerta']}{aviso}\n"
             f"x={m['x']:.0f} mm  y={m['y']:.0f} mm  yaw={m['yaw']:.1f} deg{ruedas}\n"

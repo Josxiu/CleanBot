@@ -34,7 +34,8 @@
 /* --- Base de tiempo y periodos de tareas (multiplos de PERIODO_BASE_MS) --- */
 #define PERIODO_BASE_MS         5u      /* SysTick cada 5 ms (200 Hz) */
 #define CONTROL_PERIODO_MS      50u     /* lazo de traccion y navegacion (20 Hz) */
-#define WIFI_PERIODO_MS         25u     /* atencion de la pila lwIP (40 Hz) */
+#define WIFI_PERIODO_MS         25u     /* atencion del enlace con la ESP32 (40 Hz) */
+#define WIFI_ENVIO_PERIODO_MS   100u    /* una linea de estado a la ESP32 cada 100 ms */
 #define TELEMETRIA_PERIODO_MS   100u    /* salida simple por USB para PA-01 (10 Hz) */
 #define CONTROL_DT_MAX_S        0.5f
 
@@ -53,6 +54,11 @@
 #define PIN_A_ENC_C2            7u      /* pin 10 */
 #define PIN_B_ENC_C1            2u      /* pin 4 */
 #define PIN_B_ENC_C2            3u      /* pin 5 */
+
+/* --- UART hacia la ESP32-S3 (puente Wi-Fi) --- */
+#define UART_ESP                uart1
+#define PIN_UART_ESP_TX         4u      /* pin 6 -> GPIO14 de la ESP (GND en pin 8) */
+#define UART_ESP_BAUDIOS        115200u
 
 /* Sentido de montaje de cada rueda (+1 adelante con IN1=1, -1 en espejo). */
 #define RUEDA_A_SENTIDO         (-1)
@@ -86,7 +92,7 @@
 #define K_RUMBO                 0.0f    /* correccion de rumbo apagada: ambas ruedas a la misma meta (antes 1.5) */
 #define CORR_RUMBO_MAX          25.0f
 #define GIRO_TOLERANCIA_DEG     2.0f
-#define PA01_DISTANCIA_MM       5000.0f /* recorrido recto de 2 m para PA-01 */
+#define PA01_DISTANCIA_MM       5000.0f /* recorrido recto para PA-01 */
 #define CARRIL_LARGO_MM         1400.0f
 #define CARRIL_PASO_MM          200.0f
 #define DEPOSITO_TIEMPO_MAX_S   300u    /* tiempo de operacion para aviso de deposito lleno */
@@ -97,8 +103,45 @@
 #define ARRANQUE_ZIGZAG         2
 #define MODO_ARRANQUE           ARRANQUE_RECTA_2M
 
+/* --- ToF VL53L0X (RF-02): I2C0 aparte de la IMU --- */
+#define TOF_BUS_I2C             i2c0
+#define TOF_PIN_SDA             0u      /* pin 1 */
+#define TOF_PIN_SCL             1u      /* pin 2 */
+#define TOF_PIN_IRQ             8u      /* pin 11, GPIO1 del modulo (medicion lista) */
+#define TOF_BUS_HZ              400000u
+
+/* --- Evasion con ToF: cambio de carril reactivo (valores iniciales, ajustar en el chasis) --- */
+#define VEL_TOF_AVANCE_RPM      40.0f   /* avance con ToF activo; subir tras medir la parada */
+#define VEL_EVASION_PASO_RPM    30.0f
+#define VEL_EVASION_GIRO_RPM    30.0f
+#define VEL_EVASION_FINO_RPM    18.0f   /* ultimos 15 grados del giro */
+#define EVASION_MIN_GIRO_MM     40u     /* mas cerca que esto no se gira: seguridad */
+#define EVASION_ASENTAR_US      150000ull
+#define EVASION_VERIFICAR_US    1500000ull
+#define EVASION_GIRO_MAX_US     10000000ull
+#define EVASION_PASO_MAX_US     6000000ull
+#define EVASION_TOTAL_US        35000000ull
+#define TOF_ESPERA_MAX_US       2000000ull  /* sin dato valido tanto tiempo: sigue sin ToF */
+
+/* --- Sensores anticaida: 2 x MH Sensor Series (salida digital), alimentados a 3V3 --- */
+#define BORDE_ACTIVO            1       /* 0 = modulo inactivo (simplificacion #2) */
+#define PIN_BORDE_IZQ           21u     /* sensor inferior izquierdo (pin fisico 27) */
+#define PIN_BORDE_DER           22u     /* sensor inferior derecho (pin fisico 29) */
+#define BORDE_NIVEL_VACIO       1u      /* OUT=1: sin reflejo (vacio); OUT=0: hay piso */
+#define BORDE_CONFIRMA_VACIO_MS 10u     /* piso -> vacio: 2 muestras de 5 ms */
+#define BORDE_CONFIRMA_PISO_MS  50u     /* vacio -> piso: 10 muestras de 5 ms */
+
+/* --- Evasion de vacios --- */
+#define VEL_RETROCESO_RPM       40.0f
+#define BORDE_RETROCESO_MM      80.0f   /* retroceso minimo (PA-03 usa 5 a 10 cm) */
+#define BORDE_RETROCESO_MAX_MM  200.0f  /* si sigue viendo vacio: levantado o sensor fallando */
+#define BORDE_GIRO_DEG          60.0f   /* giro alejandose del lado con vacio */
+#define BORDE_GIRO_AMBOS_DEG    150.0f  /* vacio en ambos sensores (borde de frente) */
+#define BORDE_EVASION_TIMEOUT_MS 8000u  /* duracion maxima de una evasion */
+#define BORDE_MAX_EVASIONES     5u      /* evasiones seguidas antes de pasar a seguridad */
+#define BORDE_REARME_MM         300.0f  /* avance que reinicia el conteo de evasiones seguidas */
+
 /* --- Pines reservados para modulos de companeros (integracion futura) ---
- * ToF VL53L0X (RF-02):        definir bus I2C / XSHUT
  * Parachoques (RF-03):        definir GP_PARACHOQUES_IZQ / DER
  * Succion MOSFET:             definir GP_SUCCION
  * Boton START/STOP, LED, buz: definir GP_BOTON, GP_LED, GP_BUZZER

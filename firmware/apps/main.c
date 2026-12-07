@@ -4,10 +4,12 @@
 #include "hardware/clocks.h"
 #include "hardware/sync.h"
 
+#include "borde.h"
 #include "config.h"
 #include "imu.h"
 #include "navegacion.h"
 #include "systick.h"
+#include "tof.h"
 #include "traccion.h"
 #include "wifi.h"
 
@@ -30,12 +32,26 @@ static void al_systick(void) {
     flag_tick_5ms = true;
 }
 
+/* Pasa la ultima lectura del ToF a la navegacion para frenar sin esperar el paso de 50 ms. */
+static void atender_tof(void) {
+    tof_info_t t;
+    tof_atender();
+    tof_obtener_estado(&t);
+    const navegacion_tof_t in = { .estado = t.estado, .valida = t.valida,
+        .permiso = t.puede_avanzar, .mm = t.raw_mm, .muestras = t.muestras,
+        .edad_ms = t.edad_valida_ms };
+    navegacion_supervisar_tof(&in, time_us_64());
+}
+
 static void atender_tick(void) {
     static uint32_t n_ctrl = 0u;
     static uint32_t n_wifi = 0u;
     static uint32_t n_tel = 0u;
 
     imu_pedir_lectura();
+    borde_atender();            /* anticaida: filtro por conteo, 1 muestra por tick */
+    navegacion_atender_borde(); /* reaccion inmediata al vacio */
+    atender_tof();              /* lee el ToF solo si hay medicion nueva */
     if (++n_ctrl >= TICKS_CONTROL) {
         n_ctrl = 0u;
         flag_control = true;
@@ -63,17 +79,20 @@ static void imprimir_telemetria(void) {
     navegacion_obtener_estado(&est);
     const uint32_t t_ms = ticks_5ms * PERIODO_BASE_MS;
 
-    printf("%lu,%.1f,%.1f,%.2f,%s,%s\n",
+    printf("%lu,%.1f,%.1f,%.2f,%s,%s,%u,%s,%u\n",
            (unsigned long)t_ms, est.x_mm, est.y_mm, est.yaw_deg,
            navegacion_nombre_modo(est.modo),
-           navegacion_nombre_alerta(est.alerta));
+           navegacion_nombre_alerta(est.alerta),
+           (unsigned)est.distancia_mm, obstaculo_nombre(est.estado_tof),
+           (unsigned)borde_lado_actual());
 }
 
 static void iniciar(void) {
     stdio_init_all();
     traccion_iniciar();
     navegacion_iniciar();
-    /* Integracion futura: iniciar boton/LED/buzzer, parachoques, ToF y succion. */
+    borde_iniciar();
+    /* Integracion futura: iniciar boton/LED/buzzer, parachoques y succion. */
 
     sleep_ms(500);
     while (!imu_iniciar()) {
@@ -82,7 +101,16 @@ static void iniciar(void) {
     }
 
     (void)wifi_iniciar();
-    printf("t_ms,x_mm,y_mm,yaw_deg,modo,alerta\n");
+
+    /* Si el ToF no responde, el robot sigue sin el (zigzag por distancia fija). */
+    const tof_config_t cfg_tof = { TOF_BUS_I2C, TOF_PIN_SDA, TOF_PIN_SCL, TOF_PIN_IRQ, TOF_BUS_HZ };
+    if (tof_iniciar(&cfg_tof)) {
+        navegacion_activar_tof();
+        printf("ToF listo (I2C0, GP%u/GP%u)\n", (unsigned)TOF_PIN_SDA, (unsigned)TOF_PIN_SCL);
+    } else {
+        printf("AVISO: ToF no responde, sigue sin el\n");
+    }
+    printf("t_ms,x_mm,y_mm,yaw_deg,modo,alerta,tof_mm,tof,borde\n");
 
     traccion_habilitar(true);
     systick_configurar(clock_get_hz(clk_sys) / 1000u * PERIODO_BASE_MS);
@@ -111,7 +139,7 @@ int main(void) {
             flag_imu_lista = false;
             imu_atender();
         }
-        /* Integracion futura: if (flag_boton) / if (flag_parachoques) / if (flag_tof) */
+        /* Integracion futura: if (flag_boton) / if (flag_parachoques) */
         if (flag_control) {
             flag_control = false;
             paso_control();

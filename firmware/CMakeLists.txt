@@ -36,13 +36,20 @@ add_library(cleanbot_lib STATIC
     src/traccion.c
     src/navegacion.c
     src/wifi.c
+    src/borde.c
+    src/distancia.c
+    src/obstaculo.c
+    src/tof.c
+    src/evasion.c
 )
 target_include_directories(cleanbot_lib PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include)
 target_link_libraries(cleanbot_lib PUBLIC
     pico_stdlib
-    pico_cyw43_arch_lwip_poll
+    hardware_uart
+    hardware_dma
     hardware_i2c
     hardware_gpio
+    hardware_irq
     hardware_pwm
 )
 target_compile_options(cleanbot_lib PRIVATE ${OPCIONES_COMPILACION})
@@ -62,4 +69,6 @@ crear_programa(prueba_imu      test/prueba_imu.c)
 crear_programa(prueba_traccion test/prueba_traccion.c)
 crear_programa(prueba_wifi     test/prueba_wifi.c)
 crear_programa(prueba_recta    test/prueba_recta.c)
+crear_programa(prueba_borde    test/prueba_borde.c)
+crear_programa(prueba_tof      test/prueba_tof.c)
 crear_programa(cleanbot        apps/main.c)

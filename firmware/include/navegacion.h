@@ -4,20 +4,27 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "evasion.h"
 
 typedef enum {
     MODO_CALIBRANDO = 0,
     MODO_REPOSO,
     MODO_LIMPIEZA,
     MODO_DEPOSITO_LLENO,
-    MODO_SEGURIDAD
+    MODO_SEGURIDAD,
+    MODO_EVASION,
+    MODO_ESPERA_TOF,
+    MODO_BORDE
 } modo_t;
 
 typedef enum {
     ALERTA_NINGUNA = 0,
     ALERTA_DEPOSITO_LLENO,
     ALERTA_VUELCO,
-    ALERTA_ATASCO
+    ALERTA_ATASCO,
+    ALERTA_TOF,
+    ALERTA_EVASION,
+    ALERTA_BORDE
 } alerta_t;
 
 typedef struct {
@@ -28,6 +35,12 @@ typedef struct {
     modo_t   modo;
     alerta_t alerta;
     uint32_t tiempo_operacion_s;
+    evasion_fase_t fase_evasion;
+    tof_estado_t estado_tof;
+    uint16_t distancia_mm;
+    bool permiso_tof;
+    bool tof_valida;
+    bool tof_activo;
 } navegacion_estado_t;
 
 /* Inicializa odometria, filtro de Kalman 1D y maquina de estados. */
@@ -50,6 +63,16 @@ void navegacion_restablecer(void);
 
 /* Ejecuta un paso de estimacion, supervision y control de trayectoria (50 ms). */
 void navegacion_atender(void);
+
+/* Activar si el ToF inicio bien; sin llamarla la navegacion no usa el ToF. */
+void navegacion_activar_tof(void);
+/* Llamar antes de traccion_atender y cada vez que se atienda el ToF. */
+void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us);
+/* Parada de seguridad enclavada; no se autoriza el arranque desde este estado. */
+void navegacion_fallo(alerta_t alerta);
+
+/* Reacciona a los sensores anticaida: frena y arranca la evasion (cada tick tras borde_atender). */
+void navegacion_atender_borde(void);
 
 /* Copia el estado actual de navegacion. */
 void navegacion_obtener_estado(navegacion_estado_t *out);
