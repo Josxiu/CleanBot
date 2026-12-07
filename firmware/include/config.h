@@ -49,12 +49,10 @@
 #define MOTOR_PWM_HZ            1000u
 
 /* --- Encoders en cuadratura --- */
-#define PIN_A_ENC_C1            2u      /* alternativa: GP19 */
-#define PIN_A_ENC_C2            3u      /* alternativa: GP20 */
-/* #define PIN_A_ENC_C1         19u */
-/* #define PIN_A_ENC_C2         20u */
-#define PIN_B_ENC_C1            6u
-#define PIN_B_ENC_C2            7u
+#define PIN_A_ENC_C1            6u      /* pin 9 */
+#define PIN_A_ENC_C2            7u      /* pin 10 */
+#define PIN_B_ENC_C1            2u      /* pin 4 */
+#define PIN_B_ENC_C2            3u      /* pin 5 */
 
 /* Sentido de montaje de cada rueda (+1 adelante con IN1=1, -1 en espejo). */
 #define RUEDA_A_SENTIDO         (-1)
@@ -63,7 +61,7 @@
 
 /* --- Parametros mecanicos --- */
 #define PULSOS_POR_VUELTA       848.0f
-#define RUEDA_DIAMETRO_MM       43.0f
+#define RUEDA_DIAMETRO_MM       40.0f
 #define ANCHO_MM                190.0f
 #define MM_POR_PULSO            (3.14159265f * RUEDA_DIAMETRO_MM / PULSOS_POR_VUELTA)
 
@@ -83,12 +81,12 @@
 /* --- Navegacion, filtro de Kalman 1D (RF-01) y deposito por tiempo (Simp. #6) --- */
 #define KALMAN_Q_DEG2           0.05f   /* varianza de proceso del giroscopio Z */
 #define KALMAN_R_DEG2           4.0f    /* varianza de medicion del giro por encoders */
-#define VEL_LIMPIEZA_RPM        60.0f
-#define VEL_GIRO_RPM            40.0f
-#define K_RUMBO                 1.5f    /* RPM de correccion por grado de desvio */
+#define VEL_LIMPIEZA_RPM        100.0f
+#define VEL_GIRO_RPM            60.0f
+#define K_RUMBO                 0.0f    /* correccion de rumbo apagada: ambas ruedas a la misma meta (antes 1.5) */
 #define CORR_RUMBO_MAX          25.0f
 #define GIRO_TOLERANCIA_DEG     2.0f
-#define PA01_DISTANCIA_MM       2000.0f /* recorrido recto de 2 m para PA-01 */
+#define PA01_DISTANCIA_MM       5000.0f /* recorrido recto de 2 m para PA-01 */
 #define CARRIL_LARGO_MM         1400.0f
 #define CARRIL_PASO_MM          200.0f
 #define DEPOSITO_TIEMPO_MAX_S   300u    /* tiempo de operacion para aviso de deposito lleno */
