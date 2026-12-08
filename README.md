@@ -16,7 +16,7 @@ Profesor: Ricardo Andrés Velásquez Vélez.
 | 1 | Idea inicial y motivación | [docs/Entrega1.pdf](docs/Entrega1.pdf) |
 | 2 | Idea reformulada, viabilidad económica, Fases 1, 2 y 3 (delimitación, requisitos y plan de verificación) | [docs/Entrega2.pdf](docs/Entrega2.pdf) |
 
-Estado actual: **implementación e integración**. El firmware ya maneja tracción con control PI, IMU con filtro de Kalman, ToF, parachoques, sensores anticaídas y Wi-Fi (por una ESP32-S3 de puente, porque el módulo Wi-Fi de nuestra Pico W se dañó). Faltan la celda de carga, la succión y el botón START/STOP con LED y buzzer.
+Estado actual: **implementación e integración**. El firmware ya maneja tracción con control PI, IMU con filtro de Kalman, ToF, parachoques, sensores anticaídas y Wi-Fi (por una ESP32-S3 de puente, porque el módulo Wi-Fi de nuestra Pico W se dañó). Faltan la succión y el botón START/STOP con LED y buzzer. La celda de carga se reemplazó por el aviso de depósito lleno por tiempo de operación (simplificación #6 de la entrega 2).
 
 ---
 
