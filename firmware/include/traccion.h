@@ -11,6 +11,7 @@ typedef struct {
     float pwm_a, pwm_b;         /* salida aplicada en % (-100 a +100) */
     float ds_a, ds_b;           /* avance del ultimo paso de control en mm */
     float dt;                   /* duracion del ultimo paso en segundos */
+    bool  signo_incorrecto;     /* realimentacion opuesta a la consigna */
     bool  atasco;               /* true si alguna rueda se bloqueo (RF-06) */
 } traccion_estado_t;
 
@@ -31,6 +32,9 @@ void traccion_atender(void);
 
 /* Indica si hay condicion de atasco activa (RF-06). */
 bool traccion_hay_atasco(void);
+
+/* true si una rueda giro firme al reves de su meta (encoder o motor invertido). */
+bool traccion_signo_incorrecto(void);
 
 /* Limpia el estado de atasco tras liberar el robot. */
 void traccion_limpiar_atasco(void);

@@ -24,7 +24,9 @@ typedef enum {
     ALERTA_ATASCO,
     ALERTA_TOF,
     ALERTA_EVASION,
-    ALERTA_BORDE
+    ALERTA_BORDE,
+    ALERTA_GIRO,
+    ALERTA_ENCODER
 } alerta_t;
 
 typedef struct {
@@ -54,6 +56,12 @@ void navegacion_iniciar_recta(float distancia_mm);
 
 /* Inicia el recorrido basico en zigzag (carriles paralelos). */
 void navegacion_iniciar_zigzag(void);
+
+/* Avanza sin parar y, ante un obstaculo o un vacio, gira y sigue (como los primeros robots aspiradores). */
+void navegacion_iniciar_rebote(void);
+
+/* Evita el arranque automatico (se llama si la Pico se reinicio por watchdog). */
+void navegacion_inhibir_arranque(void);
 
 /* Detiene el movimiento y vuelve a reposo. */
 void navegacion_detener(void);

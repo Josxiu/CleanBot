@@ -50,6 +50,7 @@ target_link_libraries(cleanbot_lib PUBLIC
     hardware_i2c
     hardware_gpio
     hardware_irq
+    hardware_watchdog
     hardware_pwm
 )
 target_compile_options(cleanbot_lib PRIVATE ${OPCIONES_COMPILACION})
@@ -72,3 +73,6 @@ crear_programa(prueba_recta    test/prueba_recta.c)
 crear_programa(prueba_borde    test/prueba_borde.c)
 crear_programa(prueba_tof      test/prueba_tof.c)
 crear_programa(cleanbot        apps/main.c)
+
+# printf por USB no debe bloquear el bucle (el watchdog lo reiniciaria).
+target_compile_definitions(cleanbot PRIVATE PICO_STDIO_USB_STDOUT_TIMEOUT_US=1000)

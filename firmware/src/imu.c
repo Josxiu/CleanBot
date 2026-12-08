@@ -235,7 +235,7 @@ bool imu_atender(void) {
     if (hay_anterior) {
         const float dt = (float)(t_pedido_us - t_anterior_us) * 1e-6f;
         if (dt > 0.0f && dt < IMU_DT_MAX_S) {
-            delta_yaw_acum += est.gz * dt;
+            delta_yaw_acum += (float)IMU_YAW_SENTIDO * est.gz * dt;
 
             /* Roll y pitch solo para deteccion de vuelco (> 45 grados). */
             const float roll_gir = est.roll + est.gx * dt;

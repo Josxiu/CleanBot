@@ -16,7 +16,7 @@ typedef struct {
     uint16_t raw_mm, filtro_mm;
     uint8_t estado_bruto;
     uint32_t irq, muestras, invalidas, invalidas_seguidas, por_nivel;
-    uint32_t intervalo_us, lectura_us, edad_valida_ms, frecuencia_hz;
+    uint32_t intervalo_us, lectura_us, edad_valida_ms, frecuencia_hz; /* edad del ultimo permiso util (incluye sin retorno confirmado) */
     const char *motivo;
 } tof_info_t;
 

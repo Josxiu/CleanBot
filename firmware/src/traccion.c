@@ -27,6 +27,7 @@ typedef struct {
     float    integral;
     float    pwm;
     uint32_t ticks_atasco;
+    uint32_t ticks_signo;
 } motor_t;
 
 static motor_t motor_a, motor_b;
@@ -56,12 +57,12 @@ static inline void atender_enc(motor_t *m, volatile int32_t *pulsos) {
     m->estado_enc = nuevo;
 }
 
-/* ISR encoder A (GP2/GP3): limpia flancos y actualiza pulsos_a. */
+/* ISR encoder A (GP6/GP7): limpia flancos y actualiza pulsos_a. */
 static void isr_encoder_a(void) {
     atender_enc(&motor_a, &pulsos_a);
 }
 
-/* ISR encoder B (GP6/GP7): limpia flancos y actualiza pulsos_b. */
+/* ISR encoder B (GP2/GP3): limpia flancos y actualiza pulsos_b. */
 static void isr_encoder_b(void) {
     atender_enc(&motor_b, &pulsos_b);
 }
@@ -145,6 +146,7 @@ static void frenar_motor(motor_t *m) {
     m->pwm = 0.0f;
     m->integral = 0.0f;
     m->ticks_atasco = 0u;
+    m->ticks_signo = 0u;
 }
 
 static float paso_pi(motor_t *m, float meta_rpm, float medida_rpm, float dt) {
@@ -154,10 +156,27 @@ static float paso_pi(motor_t *m, float meta_rpm, float medida_rpm, float dt) {
     }
     const float error = meta_rpm - medida_rpm;
     m->integral = limitar(m->integral + error * dt, -PI_INTEGRAL_MAX, PI_INTEGRAL_MAX);
-    const float salida = limitar(PI_KFF * meta_rpm + PI_KP * error + PI_KI * m->integral,
-                                 -100.0f, 100.0f);
+    float salida = PI_KFF * meta_rpm + PI_KP * error + PI_KI * m->integral;
+
+    /* Antisaturacion: con la salida en el tope, el integral no sigue creciendo. */
+    if (fabsf(salida) > 100.0f && error * meta_rpm > 0.0f) {
+        const float tope = (meta_rpm > 0.0f) ? 100.0f : -100.0f;
+        m->integral = limitar((tope - PI_KFF * meta_rpm - PI_KP * error) / PI_KI,
+                              -PI_INTEGRAL_MAX, PI_INTEGRAL_MAX);
+    }
+    /* Sin par contrario: si la rueda va muy rapido solo se suelta, no se invierte el motor. */
+    salida = (meta_rpm > 0.0f) ? limitar(salida, 0.0f, 100.0f) : limitar(salida, -100.0f, 0.0f);
     aplicar_pwm(m, salida);
     return m->pwm;
+}
+
+/* Encoder o motor invertido: la rueda gira firme al lado contrario de la meta durante 0,3 s. */
+static bool signo_contrario(motor_t *m, float meta_rpm, float medida_rpm) {
+    const bool contrario = (fabsf(meta_rpm) >= ATASCO_META_MIN)
+                        && (fabsf(medida_rpm) >= ENCODER_SIGNO_MIN_RPM)
+                        && (meta_rpm * medida_rpm < 0.0f);
+    m->ticks_signo = contrario ? m->ticks_signo + 1u : 0u;
+    return m->ticks_signo >= ENCODER_SIGNO_TICKS;
 }
 
 static bool verificar_atasco(motor_t *m, float meta_rpm, float medida_rpm) {
@@ -202,10 +221,19 @@ void traccion_habilitar(bool activo) {
 }
 
 void traccion_fijar_metas(float rpm_a, float rpm_b) {
-    if (est.atasco) {
+    if (est.atasco || est.signo_incorrecto) {
         est.meta_a = 0.0f;
         est.meta_b = 0.0f;
         return;
+    }
+    /* Al cambiar el sentido de la meta, el integral anterior ya no sirve. */
+    if (rpm_a * est.meta_a < 0.0f) {
+        motor_a.integral = 0.0f;
+        motor_a.ticks_signo = 0u;
+    }
+    if (rpm_b * est.meta_b < 0.0f) {
+        motor_b.integral = 0.0f;
+        motor_b.ticks_signo = 0u;
     }
     est.meta_a = rpm_a;
     est.meta_b = rpm_b;
@@ -234,8 +262,8 @@ void traccion_atender(void) {
     const int32_t pb = pulsos_b;
     restore_interrupts(irq);
 
-    const int32_t da = ENCODER_SENTIDO * motor_a.sentido * (pa - motor_a.pulsos_ant);
-    const int32_t db = ENCODER_SENTIDO * motor_b.sentido * (pb - motor_b.pulsos_ant);
+    const int32_t da = ENCODER_A_SENTIDO * motor_a.sentido * (pa - motor_a.pulsos_ant);
+    const int32_t db = ENCODER_B_SENTIDO * motor_b.sentido * (pb - motor_b.pulsos_ant);
     motor_a.pulsos_ant = pa;
     motor_b.pulsos_ant = pb;
 
@@ -245,11 +273,17 @@ void traccion_atender(void) {
     est.rpm_a = (float)da / PULSOS_POR_VUELTA * 60.0f / dt;
     est.rpm_b = (float)db / PULSOS_POR_VUELTA * 60.0f / dt;
 
-    if (est.atasco) {
+    if (est.atasco || est.signo_incorrecto) {
         traccion_detener();
         return;
     }
 
+    if (signo_contrario(&motor_a, est.meta_a, est.rpm_a)
+        || signo_contrario(&motor_b, est.meta_b, est.rpm_b)) {
+        est.signo_incorrecto = true;
+        traccion_detener();
+        return;
+    }
     est.pwm_a = paso_pi(&motor_a, est.meta_a, est.rpm_a, dt);
     est.pwm_b = paso_pi(&motor_b, est.meta_b, est.rpm_b, dt);
 
@@ -264,10 +298,17 @@ bool traccion_hay_atasco(void) {
     return est.atasco;
 }
 
+bool traccion_signo_incorrecto(void) {
+    return est.signo_incorrecto;
+}
+
 void traccion_limpiar_atasco(void) {
     est.atasco = false;
+    est.signo_incorrecto = false;
     motor_a.ticks_atasco = 0u;
     motor_b.ticks_atasco = 0u;
+    motor_a.ticks_signo = 0u;
+    motor_b.ticks_signo = 0u;
 }
 
 void traccion_obtener_estado(traccion_estado_t *out) {

@@ -3,6 +3,7 @@
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
 #include "hardware/sync.h"
+#include "hardware/watchdog.h"
 
 #include "borde.h"
 #include "config.h"
@@ -48,6 +49,7 @@ static void atender_tick(void) {
     static uint32_t n_wifi = 0u;
     static uint32_t n_tel = 0u;
 
+    watchdog_update();          /* si el bucle se cuelga, deja de alimentarse y reinicia la Pico */
     imu_pedir_lectura();
     borde_atender();            /* anticaida: filtro por conteo, 1 muestra por tick */
     navegacion_atender_borde(); /* reaccion inmediata al vacio */
@@ -92,6 +94,9 @@ static void iniciar(void) {
     traccion_iniciar();
     navegacion_iniciar();
     borde_iniciar();
+    if (watchdog_caused_reboot()) {
+        navegacion_inhibir_arranque();          /* se colgo antes: queda quieto hasta reiniciarlo a mano */
+    }
     /* Integracion futura: iniciar boton/LED/buzzer, parachoques y succion. */
 
     sleep_ms(500);
@@ -117,6 +122,7 @@ static void iniciar(void) {
     systick_registrar_callback(al_systick);
     systick_fijar_prioridad(PRIORIDAD_SYSTICK);
     systick_iniciar(true);
+    watchdog_enable(WATCHDOG_MS, true);
 }
 
 static void dormir(void) {

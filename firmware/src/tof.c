@@ -93,17 +93,20 @@ void tof_atender(void) {
     info.intervalo_us = info.muestras ? (uint32_t)(ahora - detector.ultima_muestra_us) : 0u;
     info.muestras++;
     if (!evento) info.por_nivel++;
-    if (!muestra.candidata && muestra.mm < TOF_FUERA_ALCANCE_MM) info.invalidas++;
-    /* Fuera de alcance se toma como espacio libre lejano, no como dato invalido. */
-    const bool valida = muestra.candidata || muestra.mm >= TOF_FUERA_ALCANCE_MM;
+    if (!muestra.candidata) info.invalidas++;
     info.raw_mm = muestra.mm;
     info.estado_bruto = muestra.estado_bruto;
     info.lectura_us = muestra.espera_us;
-    info.valida = valida;
-    obstaculo_actualizar(&detector, valida, muestra.mm, ahora);
+    info.valida = muestra.candidata;
+    const bool sin_retorno = obstaculo_codigo_sin_retorno(muestra.estado_bruto, muestra.mm);
+    if (sin_retorno) obstaculo_actualizar_sin_retorno(&detector, ahora);
+    else obstaculo_actualizar(&detector, muestra.candidata, muestra.mm, ahora);
     if (detector.estado == TOF_FALLO) fallo("sin_muestras_150ms");
+    else if (sin_retorno) info.motivo = detector.estado == TOF_SIN_RETORNO ? "sin_retorno_marcha_reducida" : "confirmando_sin_retorno";
+    else if (!muestra.candidata && (muestra.mm == 8190u || muestra.mm == 8191u)) info.motivo = "codigo_819x_no_valido";
     else if (detector.estado == TOF_NO_VALIDO) info.motivo = "sin_distancia_valida";
-    else if (!valida) info.motivo = "invalida_transitoria";
+    else if (!muestra.candidata) info.motivo = "invalida_transitoria";
+    /* El permiso degradado no certifica que el camino este libre. */
     else info.motivo = "ok";
 }
 

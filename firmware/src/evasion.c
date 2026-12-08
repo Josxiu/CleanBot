@@ -1,4 +1,4 @@
-/* Cambio de carril reactivo: no supone que una lectura inválida sea espacio libre. */
+/* Cambio de carril reactivo: acepta SIN_RETORNO confirmado como frente libre, en marcha reducida. */
 #include "evasion.h"
 #include "config.h"
 #include <math.h>
@@ -25,7 +25,7 @@ static bool cercana(const navegacion_tof_t *t) {
     return t->valida && t->edad_ms < 100u && t->mm < EVASION_MIN_GIRO_MM;
 }
 
-/* Dos resultados distintos, válidos y posteriores al asentamiento del giro. */
+/* Dos resultados distintos con permiso (normal o sin retorno), posteriores al asentamiento del giro. */
 static bool confirmar(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora) {
     if (ahora - e->fase_us < EVASION_ASENTAR_US) {
         e->muestra_anterior = t->muestras;
@@ -34,11 +34,12 @@ static bool confirmar(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora) {
     }
     if (t->muestras != e->muestra_anterior) {
         e->muestra_anterior = t->muestras;
-        if (t->valida && t->permiso && t->edad_ms < 100u &&
-            t->mm >= TOF_UMBRAL_LIBRE_MM) e->libres++;
+        const bool libre = (t->valida && t->mm >= TOF_UMBRAL_LIBRE_MM) ||
+                           t->estado == TOF_SIN_RETORNO;
+        if (t->permiso && t->edad_ms < 100u && libre) e->libres++;
         else e->libres = 0u;
     }
-    if (!t->permiso || !t->valida) e->libres = 0u;
+    if (!t->permiso) e->libres = 0u;
     return e->libres >= 2u;
 }
 
@@ -85,9 +86,10 @@ evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
             }
             return EV_PARAR;
         case EV_PASO:
-            if (!t->permiso || elapsed >= EVASION_PASO_MAX_US) {
+            if (elapsed >= EVASION_PASO_MAX_US || (t->valida && t->mm < TOF_UMBRAL_STOP_MM)) {
                 e->fase = EV_ABORTO; return EV_PARAR;
             }
+            if (!t->permiso) return EV_PARAR;   /* pausa corta sin reiniciar la maniobra */
             /* Solo avance positivo de las dos ruedas. No contar retrocesos como avance. */
             if (ds > 0.0f) e->recorrido += ds;
             if (e->recorrido >= CARRIL_PASO_MM) {

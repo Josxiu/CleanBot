@@ -38,6 +38,7 @@
 #define WIFI_ENVIO_PERIODO_MS   100u    /* una linea de estado a la ESP32 cada 100 ms */
 #define TELEMETRIA_PERIODO_MS   100u    /* salida simple por USB para PA-01 (10 Hz) */
 #define CONTROL_DT_MAX_S        0.5f
+#define WATCHDOG_MS             500u    /* si el programa se cuelga, la Pico se reinicia y no arranca sola */
 
 /* --- Driver TB6612FNG --- */
 #define PIN_STBY                12u
@@ -63,7 +64,9 @@
 /* Sentido de montaje de cada rueda (+1 adelante con IN1=1, -1 en espejo). */
 #define RUEDA_A_SENTIDO         (-1)
 #define RUEDA_B_SENTIDO         (+1)
-#define ENCODER_SENTIDO         (-1)
+#define ENCODER_A_SENTIDO       (-1)
+#define ENCODER_B_SENTIDO       (-1)
+#define IMU_YAW_SENTIDO         (-1)    /* medido por el equipo: el giroscopio Z daba el giro al reves */
 
 /* --- Parametros mecanicos --- */
 #define PULSOS_POR_VUELTA       848.0f
@@ -83,6 +86,8 @@
 #define ATASCO_RPM_MIN          8.0f    /* RPM minimas esperadas en movimiento */
 #define ATASCO_META_MIN         15.0f   /* metas menores no se evaluan */
 #define ATASCO_TICKS            6u      /* 6 x 50 ms = 0,3 s (< 1 s) */
+#define ENCODER_SIGNO_MIN_RPM   8.0f    /* rueda girando al reves de la meta: encoder o motor invertido */
+#define ENCODER_SIGNO_TICKS     6u      /* 6 x 50 ms = 0,3 s seguidos */
 
 /* --- Navegacion, filtro de Kalman 1D (RF-01) y deposito por tiempo (Simp. #6) --- */
 #define KALMAN_Q_DEG2           0.05f   /* varianza de proceso del giroscopio Z */
@@ -92,6 +97,9 @@
 #define K_RUMBO                 0.0f    /* correccion de rumbo apagada: ambas ruedas a la misma meta (antes 1.5) */
 #define CORR_RUMBO_MAX          25.0f
 #define GIRO_TOLERANCIA_DEG     2.0f
+#define GIRO_PROGRESO_DEG       4.0f    /* el giro debe acercarse 4 grados ... */
+#define GIRO_PROGRESO_MS        1500u   /* ... cada 1,5 s; si no, seguridad */
+#define GIRO_SIGNO_OPUESTO_DEG  8.0f    /* alejarse 8 grados del objetivo = gira al lado contrario */
 #define PA01_DISTANCIA_MM       5000.0f /* recorrido recto para PA-01 */
 #define CARRIL_LARGO_MM         1400.0f
 #define CARRIL_PASO_MM          200.0f
@@ -101,7 +109,8 @@
 #define ARRANQUE_REPOSO         0
 #define ARRANQUE_RECTA_2M       1
 #define ARRANQUE_ZIGZAG         2
-#define MODO_ARRANQUE           ARRANQUE_RECTA_2M
+#define ARRANQUE_REBOTE         3
+#define MODO_ARRANQUE           ARRANQUE_REBOTE
 
 /* --- ToF VL53L0X (RF-02): I2C0 aparte de la IMU --- */
 #define TOF_BUS_I2C             i2c0
@@ -112,6 +121,7 @@
 
 /* --- Evasion con ToF: cambio de carril reactivo (valores iniciales, ajustar en el chasis) --- */
 #define VEL_TOF_AVANCE_RPM      40.0f   /* avance con ToF activo; subir tras medir la parada */
+#define VEL_SIN_RETORNO_RPM     25.0f   /* sin pared a la vista (8190): avance reducido */
 #define VEL_EVASION_PASO_RPM    30.0f
 #define VEL_EVASION_GIRO_RPM    30.0f
 #define VEL_EVASION_FINO_RPM    18.0f   /* ultimos 15 grados del giro */
@@ -123,6 +133,14 @@
 #define EVASION_TOTAL_US        35000000ull
 #define TOF_ESPERA_MAX_US       2000000ull  /* sin dato valido tanto tiempo: sigue sin ToF */
 
+/* --- Rebote: avanza y gira al azar ante un obstaculo --- */
+#define REBOTE_GIRO_MIN_DEG     90.0f   /* primer giro: entre 90 y 180 grados, lado al azar */
+#define REBOTE_GIRO_MAX_DEG     180.0f
+#define REBOTE_GIRO_REINTENTO_DEG 60.0f /* si sigue bloqueado, gira 60 grados mas al mismo lado */
+#define REBOTE_MAX_GIROS        6u      /* giros seguidos sin avanzar antes de pasar a seguridad */
+#define REBOTE_ASENTAR_MS       200u    /* quieto tras girar para que el ToF mida de nuevo */
+#define REBOTE_REARME_MM        100.0f  /* avance que reinicia la cuenta de giros seguidos */
+
 /* --- Sensores anticaida: 2 x MH Sensor Series (salida digital), alimentados a 3V3 --- */
 #define BORDE_ACTIVO            1       /* 0 = modulo inactivo (simplificacion #2) */
 #define PIN_BORDE_IZQ           21u     /* sensor inferior izquierdo (pin fisico 27) */
@@ -132,9 +150,9 @@
 #define BORDE_CONFIRMA_PISO_MS  50u     /* vacio -> piso: 10 muestras de 5 ms */
 
 /* --- Evasion de vacios --- */
-#define VEL_RETROCESO_RPM       40.0f
+#define VEL_RETROCESO_RPM       25.0f   /* retroceso lento: no hay sensor atras */
 #define BORDE_RETROCESO_MM      80.0f   /* retroceso minimo (PA-03 usa 5 a 10 cm) */
-#define BORDE_RETROCESO_MAX_MM  200.0f  /* si sigue viendo vacio: levantado o sensor fallando */
+#define BORDE_RETROCESO_MAX_MM  150.0f  /* si sigue viendo vacio: levantado o sensor fallando */
 #define BORDE_GIRO_DEG          60.0f   /* giro alejandose del lado con vacio */
 #define BORDE_GIRO_AMBOS_DEG    150.0f  /* vacio en ambos sensores (borde de frente) */
 #define BORDE_EVASION_TIMEOUT_MS 8000u  /* duracion maxima de una evasion */

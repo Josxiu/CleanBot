@@ -42,11 +42,12 @@ void obstaculo_actualizar(obstaculo_t *o, bool valida, uint16_t mm, uint64_t aho
     obstaculo_vigilar(o, ahora);  /* Un dato tardio no borra un fallo. */
     if (o->estado == TOF_FALLO) return;
     o->ultima_muestra_us = ahora;
+    o->sin_retorno_seguidas = 0u;
     if (!valida) {
         o->libres = 0u;  /* Una invalida interrumpe la confirmacion de espacio libre. */
         limpiar_filtro(o);
         if (o->invalidas_seguidas < TOF_MAX_INVALIDAS) o->invalidas_seguidas++;
-        if (!o->hay_valida || o->invalidas_seguidas >= TOF_MAX_INVALIDAS) {
+        if (o->estado == TOF_SIN_RETORNO || !o->hay_valida || o->invalidas_seguidas >= TOF_MAX_INVALIDAS) {
             o->estado = TOF_NO_VALIDO;
             o->hay_valida = false;
         }
@@ -65,6 +66,10 @@ void obstaculo_actualizar(obstaculo_t *o, bool valida, uint16_t mm, uint64_t aho
     if (mm < TOF_UMBRAL_STOP_MM) {
         o->estado = TOF_OBSTACULO;
         o->libres = 0u;
+    } else if (o->estado == TOF_SIN_RETORNO) {
+        /* Ya habia permiso degradado; recuperar permiso normal solo con distancia suficiente. */
+        if (mm >= TOF_UMBRAL_LIBRE_MM) o->estado = TOF_LIBRE;
+        else { o->estado = TOF_NO_VALIDO; o->libres = 0u; }
     } else if (o->estado != TOF_LIBRE) {
         if (mm >= TOF_UMBRAL_LIBRE_MM) {
             if (++o->libres >= TOF_MUESTRAS_LIBRE) {
@@ -77,8 +82,30 @@ void obstaculo_actualizar(obstaculo_t *o, bool valida, uint16_t mm, uint64_t aho
     }
 }
 
+bool obstaculo_codigo_sin_retorno(uint8_t bruto, uint16_t mm) {
+    /* Solo los centinelas 8190/8191 con estados opticos candidatos; 6 y 9
+       aparecieron en los ensayos. No equivale a RangeStatus de la API ST. */
+    return TOF_PERMITIR_SIN_RETORNO && (mm == 8190u || mm == 8191u) &&
+           (bruto == 4u || bruto == 6u || bruto == 9u);
+}
+void obstaculo_actualizar_sin_retorno(obstaculo_t *o, uint64_t ahora) {
+    obstaculo_vigilar(o, ahora);
+    if (o->estado == TOF_FALLO) return;
+    o->ultima_muestra_us = ahora;
+    o->libres = 0u;
+    limpiar_filtro(o);
+    if (o->sin_retorno_seguidas < TOF_CONFIRMAR_SIN_RETORNO) ++o->sin_retorno_seguidas;
+    /* No renovar permiso por un unico centinela. Tres muestras consecutivas
+       permiten marcha reducida, incluso al iniciar en espacio abierto. */
+    if (o->sin_retorno_seguidas >= TOF_CONFIRMAR_SIN_RETORNO) {
+        o->estado = TOF_SIN_RETORNO;
+        o->ultima_valida_us = ahora; /* vigencia del permiso optico degradado */
+        o->hay_valida = true;
+        o->invalidas_seguidas = 0u;
+    }
+}
 bool obstaculo_puede_avanzar(const obstaculo_t *o, uint64_t ahora) {
-    return o->estado == TOF_LIBRE && o->hay_valida &&
+    return (o->estado == TOF_LIBRE || o->estado == TOF_SIN_RETORNO) && o->hay_valida &&
            ahora - o->ultima_valida_us < TOF_MAX_SIN_VALIDO_US &&
            ahora - o->ultima_muestra_us < TOF_MAX_SIN_MUESTRA_US;
 }
@@ -90,6 +117,7 @@ const char *obstaculo_nombre(tof_estado_t estado) {
         case TOF_OBSTACULO: return "OBSTACULO";
         case TOF_NO_VALIDO: return "NO_VALIDO";
         case TOF_FALLO: return "FALLO";
+        case TOF_SIN_RETORNO: return "SIN_RETORNO";
         default: return "DESCONOCIDO";
     }
 }
