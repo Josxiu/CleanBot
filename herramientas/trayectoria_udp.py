@@ -30,7 +30,7 @@ from matplotlib.animation import FuncAnimation
 from matplotlib.widgets import Button
 
 # Ordenes remotas: (letra que entiende la Pico, nombre del boton, tecla)
-ORDENES = [("B", "Rebote", "b"), ("Z", "Zigzag", "z"), ("L", "Recta", "l"),
+ORDENES = [("B", "Rebote", "b"), ("Z", "Zigzag", "z"), ("L", "Línea recta", "l"),
            ("D", "Detener", "espacio"), ("R", "Restablecer", "r")]
 # Se liberan las teclas que matplotlib usa por defecto (l = escala log, r = vista inicial)
 for _clave, _tecla in (("keymap.yscale", "l"), ("keymap.home", "r")):
