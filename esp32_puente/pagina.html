@@ -129,12 +129,14 @@ details[open] summary::after { content:"\2212"; }
         <div><span>Ruedas A / B</span><b id="d-rpm">-</b></div>
         <div><span>ToF</span><b id="d-tof">-</b></div>
         <div><span>Sensores de borde</span><b id="d-borde">-</b></div>
+        <div><span>Ventilador</span><b id="d-succion">-</b></div>
         <div><span>Encendido</span><b id="d-t">-</b></div>
       </div>
       <div class="extra">
         <button data-c="B">Rebote</button>
         <button data-c="L">Prueba línea recta</button>
         <button data-c="R">Restablecer</button>
+        <button data-c="A" id="b-succion" style="grid-column:1 / -1">Apagar ventilador</button>
       </div>
     </div>
   </details>
@@ -314,6 +316,12 @@ async function actualizar() {
   $("d-tof").textContent = e.tof_mm !== undefined ? e.tof_mm + " mm · " + e.tof : "-";
   $("d-borde").textContent = e.borde !== undefined ? BORDES[e.borde & 3] : "-";
   $("d-t").textContent = formatoTiempo(e.t);
+  if (e.succion !== undefined) {
+    // Encendido / esperando a que ande / apagado por orden
+    $("d-succion").textContent = e.succion ? "Encendido" : (e.succion_permitida ? "Espera a que ande" : "Apagado");
+    $("b-succion").textContent = e.succion_permitida ? "Apagar ventilador" : "Permitir ventilador";
+    $("b-succion").dataset.c = e.succion_permitida ? "A" : "V";
+  }
   dibujar();
 }
 

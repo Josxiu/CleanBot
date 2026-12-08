@@ -2,8 +2,8 @@
 ruedas, y lo guarda en CSV.
 
 La ESP32 puente reenvia cada 100 ms, en difusion a toda la red, la linea de la Pico:
-    seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,tof_mm,tof,borde
-(tambien se aceptan las lineas de firmwares anteriores, de 7 o 13 campos).
+    seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,tof_mm,tof,borde,succion,succion_permitida
+(tambien se aceptan las lineas de firmwares anteriores, de 7, 13 o 16 campos).
 borde: 0 = piso, 1 = vacio a la izquierda, 2 = a la derecha, 3 = ambos.
 Las RPM van en el sentido del carro: positivo = hacia adelante en las dos ruedas.
 
@@ -31,10 +31,11 @@ from matplotlib.widgets import Button
 
 # Ordenes remotas: (letra que entiende la Pico, nombre del boton, tecla)
 ORDENES = [("B", "Rebote", "b"), ("Z", "Zigzag", "z"), ("L", "Línea recta", "l"),
-           ("D", "Detener", "espacio"), ("R", "Restablecer", "r")]
+           ("D", "Detener", "espacio"), ("R", "Restablecer", "r"),
+           ("V", "Ventilador", "v"), ("A", "Apagar vent.", "a")]
 # Se liberan las teclas que matplotlib usa por defecto (l = escala log, r = vista inicial)
-for _clave, _tecla in (("keymap.yscale", "l"), ("keymap.home", "r")):
-    if _tecla in plt.rcParams[_clave]:
+for _clave, _tecla in (("keymap.yscale", "l"), ("keymap.home", "r"), ("keymap.forward", "v")):
+    if _clave in plt.rcParams and _tecla in plt.rcParams[_clave]:
         plt.rcParams[_clave].remove(_tecla)
 
 LARGO_FLECHA_MM = 120.0   # tamano de la flecha que indica el rumbo
@@ -42,14 +43,15 @@ VENTANA_S = 30.0          # segundos que se ven en las graficas de RPM y PWM
 PUERTO_HOLA = 5006        # la ESP escucha aqui el aviso de que el PC esta conectado
 CARPETA_DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos")
 COLUMNAS = ["seq", "t_ms", "x_mm", "y_mm", "yaw_deg", "modo", "alerta",
-            "meta_a", "rpm_a", "meta_b", "rpm_b", "pwm_a", "pwm_b", "tof_mm", "tof", "borde"]
+            "meta_a", "rpm_a", "meta_b", "rpm_b", "pwm_a", "pwm_b", "tof_mm", "tof", "borde",
+            "succion", "succion_permitida"]
 NOMBRE_BORDE = {0: "piso", 1: "vacio IZQ", 2: "vacio DER", 3: "vacio AMBOS"}
 
 
 def parsear(linea):
     """Convierte una linea CSV en dict; devuelve None si viene mal formada."""
     partes = linea.strip().split(",")
-    if len(partes) not in (7, 13, 16):
+    if len(partes) not in (7, 13, 16, 18):
         return None
     try:
         m = {
@@ -64,10 +66,13 @@ def parsear(linea):
         if len(partes) >= 13:
             (m["meta_a"], m["rpm_a"], m["meta_b"], m["rpm_b"],
              m["pwm_a"], m["pwm_b"]) = (float(v) for v in partes[7:13])
-        if len(partes) == 16:
+        if len(partes) >= 16:
             m["tof_mm"] = int(partes[13])
             m["tof"] = partes[14]
             m["borde"] = int(partes[15])
+        if len(partes) == 18:
+            m["succion"] = int(partes[16])
+            m["succion_permitida"] = int(partes[17])
         return m
     except ValueError:
         return None
@@ -200,6 +205,8 @@ def main():
                         d.popleft()
             if "tof" in m:
                 fila += [m["tof_mm"], m["tof"], m["borde"]]
+            if "succion" in m:
+                fila += [m["succion"], m["succion_permitida"]]
             escritor.writerow(fila)
 
     def actualizar(_cuadro):
@@ -250,6 +257,9 @@ def main():
         if "tof" in m:
             ruedas += (f"\nToF: {m['tof']} {m['tof_mm']} mm   "
                        f"borde: {NOMBRE_BORDE.get(m['borde'], m['borde'])}")
+        if "succion" in m:
+            ruedas += ("   ventilador: " + ("ON" if m["succion"] else
+                                            ("espera" if m["succion_permitida"] else "OFF")))
         texto.set_text(
             f"t={m['t_ms'] / 1000:.1f} s  modo={m['modo']}  alerta={m['alerta']}{aviso}\n"
             f"x={m['x']:.0f} mm  y={m['y']:.0f} mm  yaw={m['yaw']:.1f} deg{ruedas}\n"
@@ -276,7 +286,7 @@ def main():
     # Fila de botones abajo; las mismas ordenes con el teclado
     botones = []
     for i, (letra, nombre, tecla) in enumerate(ORDENES):
-        eje = fig.add_axes((0.08 + i * 0.17, 0.015, 0.15, 0.05))
+        eje = fig.add_axes((0.04 + i * 0.125, 0.015, 0.115, 0.05))
         b = Button(eje, f"{nombre} ({tecla})",
                    color="#f4c7c3" if letra == "D" else "0.92", hovercolor="0.8")
         b.on_clicked(lambda _e, l=letra, n=nombre: mandar_orden(l, n))

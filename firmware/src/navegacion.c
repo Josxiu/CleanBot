@@ -3,6 +3,7 @@
 #include "borde.h"
 #include "config.h"
 #include "imu.h"
+#include "succion.h"
 #include "traccion.h"
 
 #include <math.h>
@@ -652,6 +653,8 @@ void navegacion_ejecutar_orden(char orden) {
         case 'L': navegacion_iniciar_recta(PA01_DISTANCIA_MM); break;
         case 'D': navegacion_detener(); break;
         case 'R': navegacion_restablecer(); break;
+        case 'V': succion_permitir(true); break;
+        case 'A': succion_permitir(false); break;
         default: break;
     }
 }
@@ -795,6 +798,11 @@ void navegacion_atender(void) {
 
 void navegacion_obtener_estado(navegacion_estado_t *out) {
     *out = est;
+}
+
+bool navegacion_andando(modo_t m) {
+    return m == MODO_LIMPIEZA || m == MODO_EVASION || m == MODO_ESPERA_TOF ||
+           m == MODO_BORDE || m == MODO_CHOQUE;
 }
 
 const char *navegacion_nombre_modo(modo_t m) {

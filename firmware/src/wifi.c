@@ -4,6 +4,7 @@
 #include "wifi.h"
 #include "borde.h"
 #include "config.h"
+#include "succion.h"
 #include "traccion.h"
 
 #include <stdio.h>
@@ -13,7 +14,7 @@
 #include "pico/time.h"
 
 #define LLAMADAS_ENVIO  (WIFI_ENVIO_PERIODO_MS / WIFI_PERIODO_MS)
-#define LINEA_MAX       160u
+#define LINEA_MAX       192u
 
 static bool iniciado = false;
 static navegacion_estado_t estado_web;
@@ -23,7 +24,7 @@ static uint32_t seq = 0u;
 static void (*al_recibir_orden)(char) = NULL;
 
 /* Arma seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,
- * tof_mm,tof,borde y la deja saliendo por la UART sin esperar. */
+ * tof_mm,tof,borde,succion,succion_permitida y la deja saliendo por la UART sin esperar. */
 static void enviar_trayectoria(void) {
     if (dma_channel_is_busy((uint)canal_dma)) {
         return;   /* la linea anterior no ha terminado de salir: se salta esta */
@@ -32,7 +33,7 @@ static void enviar_trayectoria(void) {
     traccion_obtener_estado(&tr);
     const uint32_t t_ms = to_ms_since_boot(get_absolute_time());
     const int n = snprintf(linea, sizeof(linea),
-                           "%lu,%lu,%.1f,%.1f,%.2f,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%u,%s,%u\n",
+                           "%lu,%lu,%.1f,%.1f,%.2f,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%u,%s,%u,%u,%u\n",
                            (unsigned long)seq, (unsigned long)t_ms,
                            estado_web.x_mm, estado_web.y_mm, estado_web.yaw_deg,
                            navegacion_nombre_modo(estado_web.modo),
@@ -40,7 +41,8 @@ static void enviar_trayectoria(void) {
                            tr.meta_a, tr.rpm_a, tr.meta_b, tr.rpm_b, tr.pwm_a, tr.pwm_b,
                            (unsigned)estado_web.distancia_mm,
                            obstaculo_nombre(estado_web.estado_tof),
-                           (unsigned)borde_lado_actual());
+                           (unsigned)borde_lado_actual(),
+                           (unsigned)succion_encendida(), (unsigned)succion_permitida());
     if (n <= 0 || (size_t)n >= sizeof(linea)) {
         return;
     }

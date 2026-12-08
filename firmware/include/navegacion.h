@@ -93,6 +93,9 @@ void navegacion_ejecutar_orden(char orden);
 /* Copia el estado actual de navegacion. */
 void navegacion_obtener_estado(navegacion_estado_t *out);
 
+/* true si el modo es de limpieza (incluye evasiones): ahi puede ir la succion. */
+bool navegacion_andando(modo_t m);
+
 /* Nombres legibles para telemetria USB y pagina HTTP. */
 const char *navegacion_nombre_modo(modo_t m);
 const char *navegacion_nombre_alerta(alerta_t a);

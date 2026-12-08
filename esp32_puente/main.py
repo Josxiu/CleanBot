@@ -1,13 +1,13 @@
 # Puente Wi-Fi del CleanBot en MicroPython (ESP32-S3 DevKitC-1).
 #
 # La Pico manda cada 100 ms por su UART una linea:
-#   seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,tof_mm,tof,borde
+#   seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,tof_mm,tof,borde,succion,succion_permitida
 # La ESP la reenvia por UDP al puerto 5005, donde la recibe trayectoria_udp.py. El visor
 # manda "hola" cada segundo al puerto 5006: mientras llegue, la ESP le envia directo al PC
 # (con reintentos del Wi-Fi); si no, envia en difusion a toda la red.
 #
 # Ordenes remotas (una letra, se pasan tal cual a la Pico por GPIO13):
-#   B rebote, Z zigzag, L recta, D detener, R restablecer
+#   B rebote, Z zigzag, L recta, D detener, R restablecer, V ventilador, A apagar ventilador
 # Llegan del visor ("orden:Z" al puerto 5006) o de la pagina (http://cleanbot.local/).
 #
 # Conexiones (las cuatro juntas al final de la fila izquierda de la ESP):
@@ -37,7 +37,7 @@ PIN_RX_PICO = 14            # llega del GP4 (TX) de la Pico
 PIN_TX_PICO = 13            # va al GP5 (RX) de la Pico
 PICO_VIGENTE_MS = 1000      # sin lineas en 1 s se considera sin datos
 REINTENTO_MS = 10000        # reintento de conexion si se cae el Wi-Fi
-ORDENES = b"BZLDR"
+ORDENES = b"BZLDRVA"
 
 uart = UART(1, 115200, rx=PIN_RX_PICO, tx=PIN_TX_PICO, rxbuf=4096)
 led = neopixel.NeoPixel(Pin(48), 1)
@@ -170,6 +170,8 @@ def estado_json():
             e.update(rpm_a=float(c[8]), rpm_b=float(c[10]))
         if len(c) >= 16:
             e.update(tof_mm=int(c[13]), tof=c[14], borde=int(c[15]))
+        if len(c) >= 18:
+            e.update(succion=int(c[16]), succion_permitida=int(c[17]))
     except ValueError:
         pass
     return json.dumps(e).encode()

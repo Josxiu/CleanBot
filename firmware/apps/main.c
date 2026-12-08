@@ -10,6 +10,7 @@
 #include "imu.h"
 #include "microinterruptores.h"
 #include "navegacion.h"
+#include "succion.h"
 #include "systick.h"
 #include "tof.h"
 #include "traccion.h"
@@ -93,6 +94,7 @@ static void paso_control(void) {
     traccion_atender();
     navegacion_atender();
     navegacion_obtener_estado(&est);
+    succion_atender(navegacion_andando(est.modo));  /* apagada en reposo, seguridad y deposito lleno */
     wifi_actualizar_estado(&est);
 }
 
@@ -101,12 +103,12 @@ static void imprimir_telemetria(void) {
     navegacion_obtener_estado(&est);
     const uint32_t t_ms = ticks_5ms * PERIODO_BASE_MS;
 
-    printf("%lu,%.1f,%.1f,%.2f,%s,%s,%u,%s,%u\n",
+    printf("%lu,%.1f,%.1f,%.2f,%s,%s,%u,%s,%u,%u\n",
            (unsigned long)t_ms, est.x_mm, est.y_mm, est.yaw_deg,
            navegacion_nombre_modo(est.modo),
            navegacion_nombre_alerta(est.alerta),
            (unsigned)est.distancia_mm, obstaculo_nombre(est.estado_tof),
-           (unsigned)borde_lado_actual());
+           (unsigned)borde_lado_actual(), (unsigned)succion_encendida());
 }
 
 static void iniciar(void) {
@@ -121,7 +123,8 @@ static void iniciar(void) {
     if (watchdog_caused_reboot()) {
         navegacion_inhibir_arranque();  /* queda quieto tras reinicio por watchdog */
     }
-    /* Integracion futura: iniciar boton/LED/buzzer y succion. */
+    succion_iniciar();
+    /* Integracion futura: iniciar boton/LED/buzzer. */
 
     sleep_ms(500);
     while (!imu_iniciar()) {
@@ -140,7 +143,7 @@ static void iniciar(void) {
     } else {
         printf("AVISO: ToF no responde, sigue sin el\n");
     }
-    printf("t_ms,x_mm,y_mm,yaw_deg,modo,alerta,tof_mm,tof,borde\n");
+    printf("t_ms,x_mm,y_mm,yaw_deg,modo,alerta,tof_mm,tof,borde,succion\n");
 
     traccion_habilitar(true);
     systick_configurar(clock_get_hz(clk_sys) / 1000u * PERIODO_BASE_MS);

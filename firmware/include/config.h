@@ -168,8 +168,13 @@
 #define PARACHOQUES_RETROCESO_MM 60.0f  /* retroceso tras el choque, para poder girar */
 #define PARACHOQUES_GIRO_DEG    90.0f   /* giro alejandose del lado tocado */
 
+/* --- Succion: ventilador con 2N2222 (low-side) y diodo en paralelo, fuente 2 x 3,7 V --- */
+#define GP_SUCCION              18u     /* pin fisico 24, a la base por 270 ohm */
+#define SUCCION_PWM_HZ          25000u  /* fuera del rango audible: sin pitido */
+#define SUCCION_CICLO_UTIL      50u     /* 0,50 x 7,4 V = 3,7 V promedio */
+#define SUCCION_RETARDO_MS      3000u   /* prende 3 s despues de empezar a andar */
+
 /* --- Pines reservados para modulos de companeros (integracion futura) ---
- * Succion MOSFET:             definir GP_SUCCION
  * Boton START/STOP, LED, buz: definir GP_BOTON, GP_LED, GP_BUZZER
  */
 
