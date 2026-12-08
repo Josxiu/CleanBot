@@ -27,9 +27,19 @@ from datetime import datetime
 
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
+from matplotlib.widgets import Button
+
+# Ordenes remotas: (letra que entiende la Pico, nombre del boton, tecla)
+ORDENES = [("B", "Rebote", "b"), ("Z", "Zigzag", "z"), ("L", "Recta", "l"),
+           ("D", "Detener", "espacio"), ("R", "Restablecer", "r")]
+# Se liberan las teclas que matplotlib usa por defecto (l = escala log, r = vista inicial)
+for _clave, _tecla in (("keymap.yscale", "l"), ("keymap.home", "r")):
+    if _tecla in plt.rcParams[_clave]:
+        plt.rcParams[_clave].remove(_tecla)
 
 LARGO_FLECHA_MM = 120.0   # tamano de la flecha que indica el rumbo
 VENTANA_S = 30.0          # segundos que se ven en las graficas de RPM y PWM
+PUERTO_HOLA = 5006        # la ESP escucha aqui el aviso de que el PC esta conectado
 CARPETA_DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos")
 COLUMNAS = ["seq", "t_ms", "x_mm", "y_mm", "yaw_deg", "modo", "alerta",
             "meta_a", "rpm_a", "meta_b", "rpm_b", "pwm_a", "pwm_b", "tof_mm", "tof", "borde"]
@@ -69,8 +79,10 @@ def main():
     args = ap.parse_args()
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     sock.bind(("0.0.0.0", args.puerto))
     sock.setblocking(False)
+    t_hola = [0.0]
 
     os.makedirs(CARPETA_DATOS, exist_ok=True)
     nombre_csv = os.path.join(CARPETA_DATOS,
@@ -128,11 +140,31 @@ def main():
         for d in serie.values():
             d.clear()
 
+    def mandar_hola():
+        """Cada segundo avisa a la ESP que este PC escucha: asi le envia directo y no en
+        difusion, que en Wi-Fi pierde paquetes. Sale por cada red del PC."""
+        if time.time() - t_hola[0] < 1.0:
+            return
+        t_hola[0] = time.time()
+        destinos = {"255.255.255.255"}
+        try:
+            for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+                ip = info[4][0]
+                if not ip.startswith("127."):
+                    destinos.add(ip.rsplit(".", 1)[0] + ".255")
+        except OSError:
+            pass
+        for d in destinos:
+            try:
+                sock.sendto(b"hola", (d, PUERTO_HOLA))
+            except OSError:
+                pass
+
     def leer_socket():
         """Vacia todo lo que haya llegado desde el ultimo cuadro."""
         while True:
             try:
-                datos, _ = sock.recvfrom(256)
+                datos, origen = sock.recvfrom(256)
             except BlockingIOError:
                 return
             except ConnectionResetError:   # Windows a veces lo lanza en UDP
@@ -140,6 +172,7 @@ def main():
             m = parsear(datos.decode("ascii", errors="replace"))
             if m is None:
                 continue
+            estado["ip_esp"] = origen[0]       # a esta IP se mandan las ordenes
 
             previo = estado["seq_previo"]
             if previo is not None:
@@ -170,6 +203,7 @@ def main():
             escritor.writerow(fila)
 
     def actualizar(_cuadro):
+        mandar_hola()
         leer_socket()
         m = estado["ultimo"]
         if m is None or not xs:
@@ -224,9 +258,36 @@ def main():
         texto.set_color("red" if m["alerta"] != "ninguna" or aviso else "black")
         archivo.flush()
 
+    def mandar_orden(letra, nombre):
+        """Manda la orden a la ESP, que la pasa a la Pico."""
+        ip = estado.get("ip_esp")
+        if ip is None:
+            print("Todavia no llegan datos de la ESP: no se sabe a donde mandar la orden")
+            return
+        sock.sendto(b"orden:" + letra.encode(), (ip, PUERTO_HOLA))
+        print(f"Orden enviada: {nombre}")
+        if letra in "BZL":                     # recorrido nuevo: arranca desde (0, 0)
+            limpiar()
+
     _anim = FuncAnimation(fig, actualizar, interval=100, cache_frame_data=False)
     fig.suptitle("CleanBot en vivo")
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+
+    # Fila de botones abajo; las mismas ordenes con el teclado
+    botones = []
+    for i, (letra, nombre, tecla) in enumerate(ORDENES):
+        eje = fig.add_axes((0.08 + i * 0.17, 0.015, 0.15, 0.05))
+        b = Button(eje, f"{nombre} ({tecla})",
+                   color="#f4c7c3" if letra == "D" else "0.92", hovercolor="0.8")
+        b.on_clicked(lambda _e, l=letra, n=nombre: mandar_orden(l, n))
+        botones.append(b)
+
+    def al_teclear(evento):
+        for letra, nombre, tecla in ORDENES:
+            if evento.key == tecla.replace("espacio", " "):
+                mandar_orden(letra, nombre)
+
+    fig.canvas.mpl_connect("key_press_event", al_teclear)
     try:
         plt.show()
     finally:

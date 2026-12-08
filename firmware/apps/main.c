@@ -130,6 +130,7 @@ static void iniciar(void) {
     }
 
     (void)wifi_iniciar();
+    wifi_registrar_orden(navegacion_ejecutar_orden);
 
     /* Si el ToF no responde, el robot sigue sin el (zigzag por distancia fija). */
     const tof_config_t cfg_tof = { TOF_BUS_I2C, TOF_PIN_SDA, TOF_PIN_SCL, TOF_PIN_IRQ, TOF_BUS_HZ };

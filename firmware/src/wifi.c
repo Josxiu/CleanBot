@@ -1,5 +1,6 @@
 /* Subsistema Wi-Fi por puente ESP32: la Pico manda el estado por UART con DMA y la ESP
- * lo reenvia al PC por UDP y lo muestra en su pagina HTTP (RF-05). */
+ * lo reenvia al PC por UDP y lo muestra en su pagina HTTP (RF-05). Las ordenes remotas
+ * (una letra) vuelven por la misma UART y se leen por sondeo con flag_wifi. */
 #include "wifi.h"
 #include "borde.h"
 #include "config.h"
@@ -19,6 +20,7 @@ static navegacion_estado_t estado_web;
 static char linea[LINEA_MAX];   /* el DMA la lee mientras sale por la UART */
 static int canal_dma = -1;
 static uint32_t seq = 0u;
+static void (*al_recibir_orden)(char) = NULL;
 
 /* Arma seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,
  * tof_mm,tof,borde y la deja saliendo por la UART sin esperar. */
@@ -49,9 +51,10 @@ static void enviar_trayectoria(void) {
 bool wifi_iniciar(void) {
     estado_web = (navegacion_estado_t){ 0 };
 
-    /* Solo TX: la Pico no recibe nada de la ESP */
     uart_init(UART_ESP, UART_ESP_BAUDIOS);
     gpio_set_function(PIN_UART_ESP_TX, GPIO_FUNC_UART);
+    gpio_set_function(PIN_UART_ESP_RX, GPIO_FUNC_UART);
+    gpio_pull_up(PIN_UART_ESP_RX);   /* sin cable queda en reposo y no llega basura */
 
     /* DMA de 8 bits de la linea al registro de datos, al ritmo que pida la UART */
     canal_dma = dma_claim_unused_channel(false);
@@ -66,8 +69,8 @@ bool wifi_iniciar(void) {
     dma_channel_configure((uint)canal_dma, &c, &uart_get_hw(UART_ESP)->dr, linea, 0u, false);
 
     iniciado = true;
-    printf("Wi-Fi: datos a la ESP32 por UART (GP%u, %lu baudios)\n",
-           (unsigned)PIN_UART_ESP_TX, (unsigned long)UART_ESP_BAUDIOS);
+    printf("Wi-Fi: UART con la ESP32 (TX GP%u, RX GP%u, %lu baudios)\n",
+           (unsigned)PIN_UART_ESP_TX, (unsigned)PIN_UART_ESP_RX, (unsigned long)UART_ESP_BAUDIOS);
     return true;
 }
 
@@ -77,10 +80,21 @@ void wifi_atender(void) {
     if (!iniciado) {
         return;
     }
+    /* La FIFO guarda 32 bytes: a 25 ms entre lecturas no se pierde ninguna orden */
+    while (uart_is_readable(UART_ESP)) {
+        const char orden = (char)uart_getc(UART_ESP);
+        if (al_recibir_orden != NULL && orden >= 'A' && orden <= 'Z') {
+            al_recibir_orden(orden);
+        }
+    }
     if (++n_envio >= LLAMADAS_ENVIO) {
         n_envio = 0u;
         enviar_trayectoria();
     }
+}
+
+void wifi_registrar_orden(void (*al_recibir)(char orden)) {
+    al_recibir_orden = al_recibir;
 }
 
 void wifi_actualizar_estado(const navegacion_estado_t *e) {

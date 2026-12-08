@@ -59,6 +59,7 @@
 /* --- UART hacia la ESP32-S3 (puente Wi-Fi) --- */
 #define UART_ESP                uart1
 #define PIN_UART_ESP_TX         4u      /* pin 6 -> GPIO14 de la ESP (GND en pin 8) */
+#define PIN_UART_ESP_RX         5u      /* pin 7 <- GPIO13 de la ESP (ordenes remotas) */
 #define UART_ESP_BAUDIOS        115200u
 
 /* Sentido de montaje de cada rueda (+1 adelante con IN1=1, -1 en espejo). */
@@ -110,7 +111,7 @@
 #define ARRANQUE_RECTA_2M       1
 #define ARRANQUE_ZIGZAG         2
 #define ARRANQUE_REBOTE         3
-#define MODO_ARRANQUE           ARRANQUE_REBOTE
+#define MODO_ARRANQUE           ARRANQUE_REPOSO   /* espera la orden del visor o del celular */
 
 /* --- ToF VL53L0X (RF-02): I2C0 aparte de la IMU --- */
 #define TOF_BUS_I2C             i2c0

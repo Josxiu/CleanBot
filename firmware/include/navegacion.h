@@ -87,6 +87,9 @@ void navegacion_atender_borde(void);
 /* Reacciona al parachoques: retrocede, gira alejandose del contacto y sigue (RF-03). */
 void navegacion_atender_parachoques(bool izq, bool der);
 
+/* Orden remota de una letra: B rebote, Z zigzag, L recta, D detener, R restablecer. */
+void navegacion_ejecutar_orden(char orden);
+
 /* Copia el estado actual de navegacion. */
 void navegacion_obtener_estado(navegacion_estado_t *out);
 

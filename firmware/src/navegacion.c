@@ -6,6 +6,7 @@
 #include "traccion.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 typedef enum {
@@ -641,6 +642,18 @@ void navegacion_iniciar_rebote(void) {
     rb_avance_mm = 0.0f;
     rumbo_meta_deg = 0.0f;
     est.modo = MODO_LIMPIEZA;
+}
+
+void navegacion_ejecutar_orden(char orden) {
+    printf("Orden remota: %c\n", orden);
+    switch (orden) {
+        case 'B': navegacion_iniciar_rebote(); break;
+        case 'Z': navegacion_iniciar_zigzag(); break;
+        case 'L': navegacion_iniciar_recta(PA01_DISTANCIA_MM); break;
+        case 'D': navegacion_detener(); break;
+        case 'R': navegacion_restablecer(); break;
+        default: break;
+    }
 }
 
 void navegacion_detener(void) {

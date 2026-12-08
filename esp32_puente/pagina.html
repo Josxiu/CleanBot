@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CleanBot</title>
+<style>
+:root { --fondo:#f4f5f7; --tarjeta:#fff; --texto:#1c1e21; --suave:#65676b; --borde:#dcdfe3;
+        --azul:#1a73e8; --rojo:#d93025; --verde:#188038; --gris:#5f6368; }
+@media (prefers-color-scheme: dark) {
+  :root { --fondo:#121416; --tarjeta:#1e2124; --texto:#e8eaed; --suave:#9aa0a6; --borde:#3c4043;
+          --azul:#8ab4f8; --rojo:#f28b82; --verde:#81c995; --gris:#9aa0a6; }
+}
+* { box-sizing: border-box; }
+body { margin:0; padding:12px 16px 24px; background:var(--fondo); color:var(--texto);
+       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+h1 { font-size:20px; margin:0 0 10px; display:flex; justify-content:space-between; align-items:center; }
+#enlace { font-size:13px; font-weight:normal; color:var(--suave); }
+.tarjeta { background:var(--tarjeta); border:1px solid var(--borde); border-radius:12px; padding:12px; margin-bottom:12px; }
+#modo { font-size:26px; font-weight:700; }
+#alerta { margin-top:6px; padding:8px 10px; border-radius:8px; font-weight:600; }
+#alerta.ok { background:transparent; color:var(--verde); padding-left:0; }
+#alerta.mal { background:var(--rojo); color:#fff; }
+.datos { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; font-size:15px; }
+.datos span { color:var(--suave); font-size:12px; display:block; }
+canvas { width:100%; aspect-ratio:1/1; display:block; border-radius:8px; background:var(--fondo); }
+.botones { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+button { font-size:16px; padding:14px 6px; border-radius:10px; border:1px solid var(--borde);
+         background:var(--tarjeta); color:var(--texto); font-weight:600; }
+button:active { transform:scale(0.97); }
+button.detener { grid-column:1 / span 2; background:var(--rojo); color:#fff; border-color:var(--rojo); }
+button.inicio { color:var(--azul); }
+#aviso { font-size:13px; color:var(--suave); min-height:18px; margin-top:8px; }
+</style>
+</head>
+<body>
+<h1>CleanBot <span id="enlace">conectando...</span></h1>
+
+<div class="tarjeta">
+  <div id="modo">-</div>
+  <div id="alerta" class="ok">sin alertas</div>
+</div>
+
+<div class="tarjeta botones">
+  <button class="inicio" data-c="B">Rebote</button>
+  <button class="inicio" data-c="Z">Zigzag</button>
+  <button class="inicio" data-c="L">Recta</button>
+  <button class="detener" data-c="D">Detener</button>
+  <button data-c="R">Restablecer</button>
+</div>
+<div id="aviso"></div>
+
+<div class="tarjeta datos">
+  <div><span>Encendido</span><b id="t">-</b></div>
+  <div><span>Rumbo</span><b id="yaw">-</b></div>
+  <div><span>Posicion x, y</span><b id="xy">-</b></div>
+  <div><span>Ruedas A / B</span><b id="rpm">-</b></div>
+  <div><span>ToF</span><b id="tof">-</b></div>
+  <div><span>Borde</span><b id="borde">-</b></div>
+</div>
+
+<div class="tarjeta">
+  <canvas id="mapa" width="600" height="600"></canvas>
+  <div id="aviso2" style="font-size:12px;color:var(--suave);margin-top:6px">Trayectoria desde que se abrio la pagina</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const puntos = [];
+let seqPrevio = -1;
+const BORDES = ["piso", "vacio izquierdo", "vacio derecho", "vacio ambos"];
+
+function dibujar(robot) {
+  const c = $("mapa"), g = c.getContext("2d"), W = c.width;
+  const css = getComputedStyle(document.documentElement);
+  g.clearRect(0, 0, W, W);
+  if (!puntos.length) return;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of puntos) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const lado = Math.max(x1 - x0, y1 - y0, 500) + 300;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, k = W / lado;
+  const px = x => W / 2 + (x - cx) * k, py = y => W / 2 - (y - cy) * k;
+  g.strokeStyle = css.getPropertyValue("--borde"); g.lineWidth = 1;
+  const paso = lado > 3000 ? 1000 : 500;
+  for (let v = Math.ceil((cx - lado / 2) / paso) * paso; v < cx + lado / 2; v += paso) { g.beginPath(); g.moveTo(px(v), 0); g.lineTo(px(v), W); g.stroke(); }
+  for (let v = Math.ceil((cy - lado / 2) / paso) * paso; v < cy + lado / 2; v += paso) { g.beginPath(); g.moveTo(0, py(v)); g.lineTo(W, py(v)); g.stroke(); }
+  g.strokeStyle = css.getPropertyValue("--azul"); g.lineWidth = 4; g.beginPath();
+  puntos.forEach((p, i) => i ? g.lineTo(px(p[0]), py(p[1])) : g.moveTo(px(p[0]), py(p[1])));
+  g.stroke();
+  g.fillStyle = css.getPropertyValue("--verde"); g.beginPath(); g.arc(px(puntos[0][0]), py(puntos[0][1]), 8, 0, 7); g.fill();
+  const a = robot.yaw * Math.PI / 180, rx = px(robot.x), ry = py(robot.y);
+  g.fillStyle = css.getPropertyValue("--rojo"); g.beginPath(); g.arc(rx, ry, 10, 0, 7); g.fill();
+  g.strokeStyle = css.getPropertyValue("--rojo"); g.lineWidth = 4; g.beginPath();
+  g.moveTo(rx, ry); g.lineTo(rx + 34 * Math.cos(a), ry - 34 * Math.sin(a)); g.stroke();
+}
+
+async function actualizar() {
+  try {
+    const r = await fetch("/estado", { cache: "no-store" });
+    const e = await r.json();
+    $("enlace").textContent = e.pico ? "en linea" : "sin datos de la Pico";
+    if (e.seq === undefined) return;
+    if (e.seq < seqPrevio) puntos.length = 0;          // la Pico se reinicio
+    seqPrevio = e.seq;
+    $("modo").textContent = e.modo;
+    const hayAlerta = e.alerta && e.alerta !== "ninguna";
+    $("alerta").textContent = hayAlerta ? "Alerta: " + e.alerta : "sin alertas";
+    $("alerta").className = hayAlerta ? "mal" : "ok";
+    $("t").textContent = (e.t / 1000).toFixed(1) + " s";
+    $("yaw").textContent = e.yaw.toFixed(1) + " grados";
+    $("xy").textContent = Math.round(e.x) + ", " + Math.round(e.y) + " mm";
+    $("rpm").textContent = e.rpm_a !== undefined ? Math.round(e.rpm_a) + " / " + Math.round(e.rpm_b) + " RPM" : "-";
+    $("tof").textContent = e.tof_mm !== undefined ? e.tof_mm + " mm (" + e.tof + ")" : "-";
+    $("borde").textContent = e.borde !== undefined ? BORDES[e.borde & 3] : "-";
+    const u = puntos[puntos.length - 1];
+    if (!u || Math.hypot(u[0] - e.x, u[1] - e.y) > 5) puntos.push([e.x, e.y]);
+    if (puntos.length > 4000) puntos.splice(0, 1000);
+    dibujar(e);
+  } catch (err) {
+    $("enlace").textContent = "sin conexion con la ESP";
+  }
+}
+
+document.querySelectorAll("button").forEach(b => b.onclick = async () => {
+  try {
+    await fetch("/orden?c=" + b.dataset.c, { cache: "no-store" });
+    $("aviso").textContent = "Enviado: " + b.textContent;
+    if (b.dataset.c !== "D" && b.dataset.c !== "R") puntos.length = 0;   // recorrido nuevo
+  } catch (err) {
+    $("aviso").textContent = "No se pudo enviar la orden";
+  }
+});
+
+setInterval(actualizar, 500);
+actualizar();
+</script>
+</body>
+</html>
