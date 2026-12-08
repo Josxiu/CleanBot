@@ -1,3 +1,5 @@
 # CleanBot — Reglas para Claude
 
-Leer y cumplir `AGENTS.md` antes de proponer o tocar cualquier archivo.
+Cumplir las reglas del equipo en AGENTS.md:
+
+@AGENTS.md
