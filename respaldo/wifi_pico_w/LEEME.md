@@ -7,4 +7,4 @@ Para volver a usarla con una Pico W nueva:
 2. En `firmware/CMakeLists.txt`, cambiar `hardware_uart` y `hardware_dma` por `pico_cyw43_arch_lwip_poll` en `target_link_libraries(cleanbot_lib ...)`.
 3. Crear `firmware/include/wifi_secrets.h` con `WIFI_SSID` y `WIFI_PASS` (está en `.gitignore`).
 
-`main.c` no cambia: usa las mismas funciones `wifi_iniciar`, `wifi_atender`, `wifi_actualizar_estado` y `wifi_conectado`.
+`main.c` no cambia: usa las mismas funciones `wifi_iniciar`, `wifi_atender`, `wifi_registrar_orden`, `wifi_actualizar_estado` y `wifi_conectado`. En esta versión `wifi_registrar_orden` no hace nada: los botones del visor y del celular (órdenes remotas) solo funcionan con el puente ESP32.

@@ -13,10 +13,10 @@ Profesor: Ricardo Andrés Velásquez Vélez.
 
 | Entrega | Contenido | Documento |
 |---|---|---|
-| 1 | Idea inicial y motivación | [docs/entrega1](docs/entrega1) |
-| 2 | Idea reformulada, viabilidad económica, Fases 1, 2 y 3 (delimitación, requisitos y plan de verificación) | [docs/entrega2](docs/entrega2) |
+| 1 | Idea inicial y motivación | [docs/Entrega1.pdf](docs/Entrega1.pdf) |
+| 2 | Idea reformulada, viabilidad económica, Fases 1, 2 y 3 (delimitación, requisitos y plan de verificación) | [docs/Entrega2.pdf](docs/Entrega2.pdf) |
 
-Estado actual: **definición del proyecto**. La implementación aún no ha iniciado.
+Estado actual: **implementación e integración**. El firmware ya maneja tracción con control PI, IMU con filtro de Kalman, ToF, parachoques, sensores anticaídas y Wi-Fi (por una ESP32-S3 de puente, porque el módulo Wi-Fi de nuestra Pico W se dañó). Faltan la celda de carga, la succión y el botón START/STOP con LED y buzzer.
 
 ---
 
@@ -84,11 +84,18 @@ Las fichas de prueba (PA-01 a PA-09) y la matriz de trazabilidad requisito–pru
 
 ```
 CleanBot/
-├── docs/
-│   ├── entrega1/     # Propuesta inicial
-│   └── entrega2/     # Segunda iteración (Fases 1–3)
-├── hardware/         # Esquemáticos y lista de materiales (próximamente)
-├── firmware/         # Código en C con el Pico SDK (próximamente)
+├── docs/            # Entregas 1 y 2 (PDF)
+├── firmware/        # Código en C para la Pico W (Pico SDK)
+├── esp32_puente/    # Puente Wi-Fi en MicroPython para la ESP32-S3 + página para el celular
+├── herramientas/    # Visor de trayectoria en el PC (Python)
+├── respaldo/        # Wi-Fi nativo de la Pico W y versión Arduino del puente
 └── README.md
 ```
+
+## Cómo probarlo
+
+1. Compilar `firmware/` y cargar `cleanbot.uf2` en la Pico (ver [firmware/README.md](firmware/README.md)).
+2. En la ESP32-S3 con MicroPython, copiar `esp32_puente/main.py`, `pagina.html` y un `secretos.py` con las redes (a partir de `secretos_ejemplo.py`). Las redes deben ser de 2,4 GHz.
+3. Con el PC en la misma red, correr `python herramientas/trayectoria_udp.py` para ver la trayectoria y guardar el CSV, o abrir `http://cleanbot.local/` en el celular.
+4. Al encender, la Pico calibra la IMU (quieta unos segundos) y queda en reposo hasta recibir una orden: **Z** zigzag, **B** rebote, **L** línea recta (PA-01), **D** detener, **R** restablecer.
 

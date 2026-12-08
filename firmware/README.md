@@ -1,84 +1,70 @@
 # Firmware del CleanBot (C, Pico SDK)
 
-Primera parte del firmware: tracción y orientación. Controla la velocidad de las dos ruedas con un PI, estima la posición con los encoders y el giroscopio, y avisa si una rueda patina o se bloquea. Por ahora el carro se maneja con comandos de una letra desde el PC, para poder probarlo.
-
-Compila con el SDK 2.3.1 para la Raspberry Pi Pico. La reorganización más reciente (lecturas de la IMU por interrupciones) **todavía no se ha probado en la placa**.
+Programa de la Raspberry Pi Pico W en C con el Pico SDK 2.3.1. Maneja la tracción con control PI, estima la posición con encoders e IMU (filtro de Kalman 1D para el rumbo), evita obstáculos con el ToF y el parachoques, detecta vacíos con los sensores anticaídas y envía el estado por Wi-Fi a través de una ESP32-S3.
 
 ## Conexiones
 
-| Bloque | Pico (GPIO y pin físico) |
-|---|---|
-| TB6612FNG | PWMA GP15 (20), AIN2 GP14 (19), AIN1 GP13 (17), STBY GP12 (16), BIN1 GP11 (15), BIN2 GP10 (14), PWMB GP9 (12) |
-| Encoder A (rueda izquierda) | C1 GP19 (25), C2 GP20 (26) |
-| Encoder B (rueda derecha) | C1 GP6 (9), C2 GP7 (10) |
-| GY-521 (IMU) | VCC 3V3(OUT) (36), GND (38), SDA GP26 (31), SCL GP27 (32), INT GP22 (29), AD0 a GND |
-| UART1 (opcional) | GP4 TX (6), GP5 RX (7), 115200 8N1 |
+Todos los pines y parámetros están en `include/config.h` (GP = GPIO, entre paréntesis el pin físico).
 
-La alimentación de los motores (VM del TB6612) va aparte de la Pico, con GND común. Todos los pines y parámetros están en `include/config.h`.
+| Bloque | Pico |
+|---|---|
+| TB6612FNG | PWMA GP15 (20), AIN1 GP13 (17), AIN2 GP14 (19), STBY GP12 (16), BIN1 GP11 (15), BIN2 GP10 (14), PWMB GP9 (12) |
+| Encoder rueda A | C1 GP6 (9), C2 GP7 (10) |
+| Encoder rueda B | C1 GP2 (4), C2 GP3 (5) |
+| IMU GY-521 (MPU-6500), I2C1 | SDA GP26 (31), SCL GP27 (32), AD0 a GND, VCC 3V3 |
+| ToF VL53L0X, I2C0 | SDA GP0 (1), SCL GP1 (2), GPIO1 del módulo a GP8 (11) |
+| Anticaídas (2 × MH Sensor) | Izquierdo GP21 (27), derecho GP22 (29), alimentados a 3V3 |
+| Parachoques (2 microinterruptores a GND) | Izquierdo GP16 (21), derecho GP17 (22) |
+| ESP32-S3 (UART1, 115200) | GP4 TX (6) → GPIO14 de la ESP, GP5 RX (7) ← GPIO13 de la ESP, GND (8) |
+
+La alimentación de los motores (VM del TB6612) va aparte de la Pico, con GND común.
 
 ## Estructura
 
-```
-include/ + src/
-  config.h        pines, motores y ruedas, ganancias y umbrales
-  mpu6050         driver de la IMU por I2C; las lecturas van por interrupciones
-  rueda           una rueda: canal del TB6612 (PWM + IN1/IN2) y encoder
-  enlace          envía y recibe texto por USB y por la UART1
-  uart_tx_irq     transmisión UART por interrupciones
-  systick         temporizador SysTick: marca los 5 ms del ciclo
-  imu             calibración del giroscopio, yaw, roll y pitch
-  control_vel     PI con prealimentación de la velocidad de cada rueda
-  odometria       posición x, y con los encoders y el rumbo del giroscopio
-  detector        patinaje al girar y rueda bloqueada
-  manejo          comandos -> meta de RPM de cada rueda
-  protocolo       comandos del PC y líneas de telemetría
-apps/
-  main_carro.c    el programa del carro
-  main_imu.c      calibra y entrega yaw, roll y pitch por USB
-test/
-  prueba_mpu6050.c       (placa) lecturas de la IMU
-  pruebas_pc.c           (PC) imu
-  pruebas_traccion_pc.c  (PC) control_vel, odometria, detector, manejo y protocolo
-```
+Un par `.h`/`.c` por subsistema:
 
-Los módulos de cálculo (`imu`, `control_vel`, `odometria`, `detector`, `manejo`, `protocolo`) no usan el SDK, por eso se prueban en el PC. Todo va en el sentido del carro: positivo es hacia adelante y el rumbo es positivo al girar a la izquierda. El espejo de la rueda A solo aparece en `config.h` y en `rueda.c`.
+| Archivo | Qué hace |
+|---|---|
+| `config.h` | Pines, medidas del carro, ganancias y umbrales |
+| `systick` | SysTick de 5 ms (base de tiempo de todo el programa) |
+| `traccion` | TB6612FNG, encoders por interrupción, PI de velocidad y detección de atasco |
+| `imu` | MPU-6500 por I2C con interrupción, calibración del giroscopio y detección de vuelco |
+| `navegacion` | Kalman 1D del rumbo, odometría (x, y), modos (zigzag, rebote, línea recta) y alertas |
+| `distancia`, `obstaculo`, `tof` | Driver del VL53L0X, filtro de la medida y decisión de obstáculo |
+| `evasion` | Cambio de carril cuando el ToF ve un obstáculo |
+| `borde` | Sensores anticaídas con filtro por conteo |
+| `microinterruptores` | Parachoques con antirrebote por conteo |
+| `wifi` | Envía el estado a la ESP32 por UART con DMA y recibe las órdenes remotas |
+
+`apps/main.c` es el programa del robot. En `test/` hay una prueba en placa por subsistema: `prueba_imu`, `prueba_traccion`, `prueba_recta`, `prueba_tof`, `prueba_borde`, `prueba_parachoques` y `prueba_wifi`.
 
 ## Flujo del programa
 
-Polling + interrupciones. Las interrupciones atienden el hardware y avisan: el SysTick pide una lectura de la IMU cada 5 ms y marca las banderas del control (50 ms) y de la telemetría (100 ms), el I2C guarda la lectura, los encoders cuentan pulsos y la UART transmite. El ciclo principal de `main_carro.c` consulta lo pendiente, hace los cálculos y duerme hasta la siguiente interrupción.
+Polling + interrupciones. Las interrupciones solo atienden el hardware y levantan banderas: el SysTick marca cada 5 ms, el I2C avisa cuando llega una lectura de la IMU o del ToF y los encoders cuentan pulsos. El ciclo de `main.c` revisa las banderas, hace los cálculos y duerme con `__wfi()` hasta la siguiente interrupción.
+
+| Tarea | Periodo |
+|---|---|
+| Lectura de IMU, anticaídas y parachoques | 5 ms |
+| Control de tracción y navegación | 50 ms |
+| Enlace con la ESP32 (órdenes) | 25 ms |
+| Línea de estado a la ESP32 y telemetría USB | 100 ms |
+
+Un watchdog de 500 ms reinicia la Pico si el programa se cuelga; tras ese reinicio el robot queda quieto.
 
 ## Compilar y cargar
 
-Con la extensión de Raspberry Pi Pico en VS Code: abrir la carpeta `firmware`, compilar y copiar el `.uf2` a la Pico en modo BOOTSEL. Salen tres programas: `main_carro`, `main_imu` y `prueba_mpu6050`. Para la Pico W: `cmake -B build -DPICO_BOARD=pico_w`.
+Con la extensión de Raspberry Pi Pico en VS Code: abrir la carpeta `firmware`, compilar y copiar el `.uf2` a la Pico en modo BOOTSEL. El programa del robot es `cleanbot.uf2`; los demás son las pruebas.
 
-## Manejar el carro
+## Uso
 
-Con `main_carro` cargado, abrir el monitor serie del USB (115200). Al arrancar calibra el giroscopio unos 2,5 s: el carro debe estar quieto.
+Al encender, la Pico calibra el giroscopio (el carro debe estar quieto unos segundos) y queda en reposo. Las órdenes llegan desde el visor del PC (`herramientas/trayectoria_udp.py`) o desde la página del celular que sirve la ESP32:
 
-| Tecla | Acción |
+| Orden | Acción |
 |---|---|
-| `w` `s` | adelante, atrás |
-| `a` `d` | girar a la izquierda, a la derecha |
-| espacio | parar |
-| `q` `e` | giro de 90 grados a la izquierda, a la derecha |
-| `+` `-` | subir o bajar la velocidad |
-| `r` | poner la trayectoria en cero |
-| `c` | recalibrar la IMU (con el carro quieto) |
+| Z | Limpieza en zigzag por carriles |
+| B | Rebote: avanza y gira al azar ante un obstáculo |
+| L | Línea recta de 2 m (prueba PA-01) |
+| D | Detener |
+| R | Restablecer después de una alerta |
 
-El carro responde con dos líneas de texto: `D,...` cada 100 ms (posición, rumbo, velocidades) y `P,...` cada 50 ms (detalle de cada paso del control). Los campos están en `include/protocolo.h`. Los mismos comandos y líneas pasan por la UART1, por si se conecta un módulo inalámbrico.
-
-## Pruebas
-
-En el PC, desde la carpeta `firmware`, con gcc:
-
-```
-gcc -std=c11 -Wall -Wextra -I include test/pruebas_pc.c src/imu.c -lm -o pruebas_pc
-gcc -std=c11 -Wall -Wextra -I include test/pruebas_traccion_pc.c src/control_vel.c src/odometria.c src/detector.c src/manejo.c src/protocolo.c -lm -o pruebas_traccion_pc
-```
-
-Deben terminar con "Todos los casos OK" y "TODO OK (0 fallas)".
-
-En la placa:
-
-- `prueba_mpu6050`: cada segundo imprime las lecturas recibidas (deben ser 200), los fallos y la última lectura. Con la placa quieta y plana, az es cercano a 1 g y los demás valores cercanos a 0. Si no llega ninguna lectura, casi siempre es el cable INT (GP22).
-- `main_imu`: calibra con la placa quieta y luego imprime `t_ms,yaw,roll,pitch` a 20 Hz. Teclas: `z` pone el yaw en cero y `c` recalibra.
+Por USB (115200) sale una línea de telemetría cada 100 ms: `t_ms,x_mm,y_mm,yaw_deg,modo,alerta,tof_mm,tof,borde`.

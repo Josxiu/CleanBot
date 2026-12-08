@@ -101,7 +101,7 @@
 #define GIRO_PROGRESO_DEG       4.0f    /* el giro debe acercarse 4 grados ... */
 #define GIRO_PROGRESO_MS        1500u   /* ... cada 1,5 s; si no, seguridad */
 #define GIRO_SIGNO_OPUESTO_DEG  8.0f    /* alejarse 8 grados del objetivo = gira al lado contrario */
-#define PA01_DISTANCIA_MM       5000.0f /* recorrido recto para PA-01 */
+#define PA01_DISTANCIA_MM       2000.0f /* recorrido recto de 2 m para PA-01 (RF-01) */
 #define CARRIL_LARGO_MM         1400.0f
 #define CARRIL_PASO_MM          200.0f
 #define DEPOSITO_TIEMPO_MAX_S   300u    /* tiempo de operacion para aviso de deposito lleno */

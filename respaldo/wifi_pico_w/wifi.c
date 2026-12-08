@@ -231,6 +231,10 @@ void wifi_atender(void) {
     }
 }
 
+void wifi_registrar_orden(void (*al_recibir)(char orden)) {
+    (void)al_recibir;   /* este Wi-Fi no recibe ordenes remotas */
+}
+
 void wifi_actualizar_estado(const navegacion_estado_t *e) {
     estado_web = *e;
 }
