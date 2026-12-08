@@ -33,15 +33,24 @@ static void al_systick(void) {
     flag_tick_5ms = true;
 }
 
-/* Pasa la ultima lectura del ToF a la navegacion para frenar sin esperar el paso de 50 ms. */
-static void atender_tof(void) {
+/* Informa a navegacion el estado actual del ToF (lectura nueva o vencimiento). */
+static void supervisar_tof(void) {
     tof_info_t t;
-    tof_atender();
     tof_obtener_estado(&t);
-    const navegacion_tof_t in = { .estado = t.estado, .valida = t.valida,
-        .permiso = t.puede_avanzar, .mm = t.raw_mm, .muestras = t.muestras,
-        .edad_ms = t.edad_valida_ms };
+    const navegacion_tof_t in = {
+        .estado = t.estado,
+        .valida = t.valida,
+        .permiso = t.puede_avanzar,
+        .mm = t.raw_mm,
+        .muestras = t.muestras,
+        .edad_ms = t.edad_valida_ms
+    };
     navegacion_supervisar_tof(&in, time_us_64());
+}
+
+static void atender_tof(void) {
+    tof_atender();
+    supervisar_tof();
 }
 
 static void atender_tick(void) {
@@ -49,11 +58,12 @@ static void atender_tick(void) {
     static uint32_t n_wifi = 0u;
     static uint32_t n_tel = 0u;
 
-    watchdog_update();          /* si el bucle se cuelga, deja de alimentarse y reinicia la Pico */
+    watchdog_update();          /* si el bucle se cuelga, reinicia la Pico */
     imu_pedir_lectura();
     borde_atender();            /* anticaida: filtro por conteo, 1 muestra por tick */
     navegacion_atender_borde(); /* reaccion inmediata al vacio */
-    atender_tof();              /* lee el ToF solo si hay medicion nueva */
+    tof_vigilar();              /* vigencia 150 ms y respaldo por nivel sin bloquear */
+    supervisar_tof();           /* avisa a navegacion si hubo vencimiento o FALLO */
     if (++n_ctrl >= TICKS_CONTROL) {
         n_ctrl = 0u;
         flag_control = true;
@@ -95,7 +105,7 @@ static void iniciar(void) {
     navegacion_iniciar();
     borde_iniciar();
     if (watchdog_caused_reboot()) {
-        navegacion_inhibir_arranque();          /* se colgo antes: queda quieto hasta reiniciarlo a mano */
+        navegacion_inhibir_arranque();  /* queda quieto tras reinicio por watchdog */
     }
     /* Integracion futura: iniciar boton/LED/buzzer, parachoques y succion. */
 
@@ -127,7 +137,8 @@ static void iniciar(void) {
 
 static void dormir(void) {
     const uint32_t estado = save_and_disable_interrupts();
-    if (!flag_tick_5ms && !flag_imu_lista && !flag_control && !flag_wifi && !flag_telemetria) {
+    if (!flag_tick_5ms && !flag_imu_lista && !flag_tof_dato && !flag_tof_i2c
+        && !flag_control && !flag_wifi && !flag_telemetria) {
         __wfi();
     }
     restore_interrupts(estado);
@@ -144,6 +155,9 @@ int main(void) {
         if (flag_imu_lista) {
             flag_imu_lista = false;
             imu_atender();
+        }
+        if (flag_tof_dato || flag_tof_i2c) {
+            atender_tof();
         }
         /* Integracion futura: if (flag_boton) / if (flag_parachoques) */
         if (flag_control) {

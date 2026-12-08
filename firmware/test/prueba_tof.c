@@ -1,4 +1,4 @@
-/* Prueba en placa del ToF VL53L0X solo: sin motores ni IMU. Imprime estado, distancia y contadores. */
+/* Prueba en placa del ToF VL53L0X: I2C0 por IRQ, sin motores ni IMU. */
 #include <stdio.h>
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
@@ -13,6 +13,7 @@
 static volatile uint32_t ticks_5ms = 0u;
 static volatile bool flag_tick_5ms = false;
 static bool flag_reporte = false;
+static tof_estado_t estado_previo = TOF_SIN_DATOS;
 
 /* ISR del SysTick (cada 5 ms): solo cuenta y levanta bandera. */
 static void al_systick(void) {
@@ -20,17 +21,20 @@ static void al_systick(void) {
     flag_tick_5ms = true;
 }
 
-static void atender_tick(void) {
-    static uint32_t n_rep = 0u;
-    static tof_estado_t previo = TOF_SIN_DATOS;
+static void revisar_cambio_estado(void) {
     tof_info_t e;
-
-    tof_atender();
     tof_obtener_estado(&e);
-    if (e.estado != previo) {   /* avisa de inmediato al cambiar de estado */
-        previo = e.estado;
+    if (e.estado != estado_previo) {
+        estado_previo = e.estado;
         flag_reporte = true;
     }
+}
+
+static void atender_tick(void) {
+    static uint32_t n_rep = 0u;
+
+    tof_vigilar();
+    revisar_cambio_estado();
     if (++n_rep >= TICKS_REPORTE) {
         n_rep = 0u;
         flag_reporte = true;
@@ -55,7 +59,7 @@ static void iniciar(void) {
     printf("Prueba ToF: SDA=GP%u SCL=GP%u GPIO1=GP%u -> %s\n",
            (unsigned)TOF_PIN_SDA, (unsigned)TOF_PIN_SCL, (unsigned)TOF_PIN_IRQ,
            tof_iniciar(&cfg) ? "INIT OK" : "INIT ERROR");
-    printf("Mano a menos de 10 cm: OBSTACULO. Sin nada al frente: LIBRE con mm=8190.\n");
+    printf("Mano a menos de 10 cm: OBSTACULO. Sin nada al frente: LIBRE/SIN_RETORNO con mm=8190.\n");
 
     systick_configurar(clock_get_hz(clk_sys) / 1000u * PERIODO_BASE_MS);
     systick_registrar_callback(al_systick);
@@ -65,7 +69,7 @@ static void iniciar(void) {
 
 static void dormir(void) {
     const uint32_t estado = save_and_disable_interrupts();
-    if (!flag_tick_5ms && !flag_reporte) {
+    if (!flag_tick_5ms && !flag_tof_dato && !flag_tof_i2c && !flag_reporte) {
         __wfi();
     }
     restore_interrupts(estado);
@@ -78,6 +82,10 @@ int main(void) {
         if (flag_tick_5ms) {
             flag_tick_5ms = false;
             atender_tick();
+        }
+        if (flag_tof_dato || flag_tof_i2c) {
+            tof_atender();
+            revisar_cambio_estado();
         }
         if (flag_reporte) {
             flag_reporte = false;

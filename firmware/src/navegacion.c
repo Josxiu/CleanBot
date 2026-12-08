@@ -90,13 +90,16 @@ static bool comandar_giro(void) {
         giro_vigilado = false;
         navegacion_fallo(ALERTA_GIRO);          /* gira hacia el lado contrario */
         return false;
-    } else if (error_abs <= giro_error_ref - GIRO_PROGRESO_DEG) {
-        giro_error_ref = error_abs;             /* se acerco lo suficiente: reinicia el plazo */
-        giro_pasos_sin_progreso = 0u;
-    } else if (++giro_pasos_sin_progreso * CONTROL_PERIODO_MS >= GIRO_PROGRESO_MS) {
-        giro_vigilado = false;
-        navegacion_fallo(ALERTA_GIRO);          /* no avanza: trabado o patinando */
-        return false;
+    } else {
+        giro_mejor_error = fminf(giro_mejor_error, error_abs);
+        if (error_abs <= giro_error_ref - GIRO_PROGRESO_DEG) {
+            giro_error_ref = error_abs;         /* se acerco lo suficiente: reinicia el plazo */
+            giro_pasos_sin_progreso = 0u;
+        } else if (++giro_pasos_sin_progreso * CONTROL_PERIODO_MS >= GIRO_PROGRESO_MS) {
+            giro_vigilado = false;
+            navegacion_fallo(ALERTA_GIRO);      /* no avanza: trabado o patinando */
+            return false;
+        }
     }
     const float dir = (error_deg > 0.0f) ? 1.0f : -1.0f;
     traccion_fijar_metas(-dir * VEL_GIRO_RPM, dir * VEL_GIRO_RPM);
@@ -130,9 +133,13 @@ static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg
 void navegacion_fallo(alerta_t alerta) {
     traccion_detener();
     rutina = RUTINA_NINGUNA;
-    if (est.modo != MODO_SEGURIDAD) est.alerta = alerta;
+    if (est.modo != MODO_SEGURIDAD) {
+        est.alerta = alerta;
+    }
     est.modo = MODO_SEGURIDAD;
-    if (ev.fase != EV_INACTIVA && ev.fase != EV_FIN) ev.fase = EV_ABORTO;
+    if (ev.fase != EV_INACTIVA && ev.fase != EV_FIN) {
+        ev.fase = EV_ABORTO;
+    }
     est.fase_evasion = ev.fase;
 }
 
@@ -178,7 +185,9 @@ static void atender_evasion(float ds) {
         }
         case EV_AVANZAR:
             /* No hay traslación lateral si se pierde el permiso frontal. */
-            if (!ultimo_tof.permiso) navegacion_fallo(ALERTA_TOF);
+            if (!ultimo_tof.permiso) {
+                navegacion_fallo(ALERTA_TOF);
+            }
             else {
                 const float v = (ultimo_tof.estado == TOF_SIN_RETORNO)
                               ? fminf(VEL_EVASION_PASO_RPM, VEL_SIN_RETORNO_RPM) : VEL_EVASION_PASO_RPM;
@@ -280,19 +289,34 @@ static void ejecutar_rebote(float ds_paso) {
 }
 
 void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
-    if (!usar_tof || !t) return;
+    if (!usar_tof || !t) {
+        return;
+    }
     ultimo_tof = *t;
     ahora_tof = ahora_us;
     est.estado_tof = t->estado;
     est.distancia_mm = t->mm;
     est.tof_valida = t->valida;
     est.permiso_tof = t->permiso;
-    if (imu_hay_vuelco()) { navegacion_fallo(ALERTA_VUELCO); return; }
-    if (traccion_hay_atasco()) { navegacion_fallo(ALERTA_ATASCO); return; }
-    if (traccion_signo_incorrecto()) { navegacion_fallo(ALERTA_ENCODER); return; }
-    if (t->estado == TOF_FALLO) { desactivar_tof(); return; }
+    if (imu_hay_vuelco()) {
+        navegacion_fallo(ALERTA_VUELCO);
+        return;
+    }
+    if (traccion_hay_atasco()) {
+        navegacion_fallo(ALERTA_ATASCO);
+        return;
+    }
+    if (traccion_signo_incorrecto()) {
+        navegacion_fallo(ALERTA_ENCODER);
+        return;
+    }
+    if (t->estado == TOF_FALLO) {
+        desactivar_tof();
+        return;
+    }
     if (est.modo == MODO_SEGURIDAD || est.modo == MODO_DEPOSITO_LLENO) {
-        traccion_detener(); return;
+        traccion_detener();
+        return;
     }
     if (rutina == RUTINA_REBOTE) {
         if (est.modo == MODO_LIMPIEZA && rb_fase == RB_AVANCE && !t->permiso) {
@@ -300,7 +324,10 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
         }
         return;
     }
-    if (est.modo == MODO_EVASION) { atender_evasion(0.0f); return; }
+    if (est.modo == MODO_EVASION) {
+        atender_evasion(0.0f);
+        return;
+    }
     if (est.modo == MODO_ESPERA_TOF) {
         traccion_detener();
         if (ahora_us - inicio_espera >= TOF_ESPERA_MAX_US) {
@@ -312,14 +339,19 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
         }
         return;
     }
-    if (est.modo != MODO_LIMPIEZA || t->permiso) return;
+    if (est.modo != MODO_LIMPIEZA || t->permiso) {
+        return;
+    }
     traccion_detener();
     if (rutina == RUTINA_RECTA) {
         /* Recta de aceptación: detener, no evadir. Requiere nueva orden. */
         navegacion_detener();
         return;
     }
-    if (rutina != RUTINA_ZIGZAG) { navegacion_fallo(ALERTA_TOF); return; }
+    if (rutina != RUTINA_ZIGZAG) {
+        navegacion_fallo(ALERTA_TOF);
+        return;
+    }
     if (t->estado == TOF_OBSTACULO && t->valida && t->edad_ms < 100u) {
         comenzar_evasion();
     } else {
@@ -455,12 +487,19 @@ void navegacion_atender_borde(void) {
 
 static void ejecutar_zigzag(float ds_paso) {
     if (usar_tof) {
-        if (!ultimo_tof.permiso) { traccion_detener(); return; }
+        if (!ultimo_tof.permiso) {
+            traccion_detener();
+            return;
+        }
         tramo_recorrido_mm += fmaxf(ds_paso, 0.0f);
         if (tramo_recorrido_mm >= CARRIL_LARGO_MM) {
             traccion_detener();
-            if (ultimo_tof.permiso) comenzar_evasion();
-        } else comandar_recto(vel_avance());
+            if (ultimo_tof.permiso) {
+                comenzar_evasion();
+            }
+        } else {
+            comandar_recto(vel_avance());
+        }
         return;
     }
     switch (zz_fase) {
@@ -586,7 +625,9 @@ void navegacion_detener(void) {
 
 void navegacion_restablecer(void) {
     traccion_detener();
-    if (usar_tof && (est.modo == MODO_SEGURIDAD || !ultimo_tof.permiso)) return;
+    if (usar_tof && (est.modo == MODO_SEGURIDAD || !ultimo_tof.permiso)) {
+        return;
+    }
     imu_limpiar_vuelco();
     traccion_limpiar_atasco();
     rutina = RUTINA_NINGUNA;
@@ -602,7 +643,8 @@ void navegacion_atender(void) {
     const float d_yaw_imu = imu_tomar_delta_yaw();
 
     if (est.modo == MODO_SEGURIDAD || est.modo == MODO_DEPOSITO_LLENO) {
-        traccion_detener(); return;
+        traccion_detener();
+        return;
     }
     if (!imu_calibrada()) {
         est.modo = MODO_CALIBRANDO;
@@ -667,7 +709,10 @@ void navegacion_atender(void) {
     }
 
     const float ds_paso = 0.5f * (tr.ds_a + tr.ds_b);
-    if (est.modo == MODO_BORDE) { ejecutar_borde(ds_paso); return; }
+    if (est.modo == MODO_BORDE) {
+        ejecutar_borde(ds_paso);
+        return;
+    }
 
     /* Tras avanzar lo suficiente, las evasiones de borde seguidas vuelven a contarse desde cero. */
     bd_avance_mm += fabsf(ds_paso);
@@ -675,10 +720,22 @@ void navegacion_atender(void) {
         bd_avance_mm = BORDE_REARME_MM;
         bd_seguidas = 0u;
     }
-    if (est.modo == MODO_ESPERA_TOF) { traccion_detener(); return; }
-    if (est.modo == MODO_EVASION) { atender_evasion(ds_paso); return; }
-    if (rutina == RUTINA_REBOTE) { ejecutar_rebote(ds_paso); return; }
-    if (usar_tof && !ultimo_tof.permiso) { traccion_detener(); return; }
+    if (est.modo == MODO_ESPERA_TOF) {
+        traccion_detener();
+        return;
+    }
+    if (est.modo == MODO_EVASION) {
+        atender_evasion(ds_paso);
+        return;
+    }
+    if (rutina == RUTINA_REBOTE) {
+        ejecutar_rebote(ds_paso);
+        return;
+    }
+    if (usar_tof && !ultimo_tof.permiso) {
+        traccion_detener();
+        return;
+    }
     if (rutina == RUTINA_RECTA) {
         tramo_recorrido_mm += fabsf(ds_paso);
         if (tramo_recorrido_mm >= tramo_meta_mm) {
