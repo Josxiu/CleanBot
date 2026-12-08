@@ -360,7 +360,7 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
     }
 }
 
-/* ---- Evasion de vacios (sensores anticaida) ---- */
+/* ---- Retirada ante un vacio (sensores anticaida) o un choque (parachoques) ---- */
 typedef enum {
     BD_RETROCESO = 0,
     BD_GIRO
@@ -368,7 +368,8 @@ typedef enum {
 
 static borde_fase_t bd_fase = BD_RETROCESO;
 static float    bd_retro_mm = 0.0f;     /* distancia retrocedida en la evasion actual */
-static float    bd_giro_deg = 0.0f;     /* giro programado (+ izquierda, - derecha) */
+static bool     bd_choque = false;      /* true: la retirada viene del parachoques */
+static unsigned bd_lado = 0u;           /* bits de borde_lado_t: lados del vacio o del contacto */
 static float    bd_rumbo_plan = 0.0f;   /* rumbo de la rutina al detectar el vacio */
 static uint32_t bd_tiempo_ms = 0u;      /* duracion de la evasion actual */
 static uint32_t bd_seguidas = 0u;       /* evasiones sin avanzar BORDE_REARME_MM entre ellas */
@@ -377,40 +378,52 @@ static float    bd_avance_mm = 0.0f;    /* avance acumulado desde la ultima evas
 static void reiniciar_borde(void) {
     bd_fase = BD_RETROCESO;
     bd_retro_mm = 0.0f;
-    bd_giro_deg = 0.0f;
+    bd_choque = false;
+    bd_lado = 0u;
     bd_rumbo_plan = 0.0f;
     bd_tiempo_ms = 0u;
     bd_seguidas = 0u;
     bd_avance_mm = 0.0f;
 }
 
-/* Frena de inmediato, mantiene el rumbo actual y retrocede; el giro se programa al terminar. */
-static void iniciar_evasion_borde(borde_lado_t lado) {
+static bool en_retirada(void) {
+    return est.modo == MODO_BORDE || est.modo == MODO_CHOQUE;
+}
+
+/* Frena de inmediato, mantiene el rumbo actual y retrocede; el giro se decide al terminar. */
+static void iniciar_retirada(bool choque, unsigned lado) {
     traccion_detener();
     if (++bd_seguidas > BORDE_MAX_EVASIONES) {
-        navegacion_fallo(ALERTA_BORDE);
+        navegacion_fallo(choque ? ALERTA_CHOQUE : ALERTA_BORDE);
         return;
+    }
+    if (!en_retirada()) {
+        bd_rumbo_plan = rumbo_meta_deg;         /* rumbo de la rutina antes de la retirada */
     }
     bd_fase = BD_RETROCESO;
     bd_retro_mm = 0.0f;
     bd_tiempo_ms = 0u;
     bd_avance_mm = 0.0f;
-    if (lado == BORDE_IZQ) {
-        bd_giro_deg = -BORDE_GIRO_DEG;          /* vacio a la izquierda: gira a la derecha */
-    } else if (lado == BORDE_DER) {
-        bd_giro_deg = BORDE_GIRO_DEG;           /* vacio a la derecha: gira a la izquierda */
-    } else {
-        bd_giro_deg = BORDE_GIRO_AMBOS_DEG;
-    }
-    if (est.modo != MODO_BORDE) {
-        bd_rumbo_plan = rumbo_meta_deg;         /* rumbo de la rutina antes de la evasion */
-    }
-    ev.fase = EV_INACTIVA;                      /* el vacio manda sobre la evasion del ToF */
-    rb_fase = RB_AVANCE;                        /* en rebote, tras el giro del borde sigue avanzando */
+    bd_choque = choque;
+    bd_lado = lado;
+    ev.fase = EV_INACTIVA;                      /* el vacio o el choque mandan sobre la evasion del ToF */
+    rb_fase = RB_AVANCE;                        /* en rebote, tras el giro sigue avanzando */
     est.fase_evasion = EV_INACTIVA;
     rumbo_meta_deg = est.yaw_deg;               /* retrocede en linea recta, sin girar */
-    est.modo = MODO_BORDE;
+    est.modo = choque ? MODO_CHOQUE : MODO_BORDE;
     comandar_recto(-VEL_RETROCESO_RPM);
+}
+
+/* Giro tras la retirada: se aleja del lado tocado (+ izquierda, - derecha). */
+static float giro_retirada(void) {
+    if (bd_lado == BORDE_IZQ) {
+        return bd_choque ? -PARACHOQUES_GIRO_DEG : -BORDE_GIRO_DEG;
+    }
+    if (bd_lado == BORDE_DER) {
+        return bd_choque ? PARACHOQUES_GIRO_DEG : BORDE_GIRO_DEG;
+    }
+    /* los dos lados: de frente */
+    return bd_choque ? PARACHOQUES_GIRO_DEG * (float)zz_sentido_giro : BORDE_GIRO_AMBOS_DEG;
 }
 
 /* En zigzag el vacio hace de pared: termina el carril y el patron sigue su curso. */
@@ -432,13 +445,14 @@ static void reanudar_zigzag_tras_vacio(void) {
     }                                           /* en un giro se repite el mismo giro, ya alejado del borde */
 }
 
-/* Un paso (50 ms) de la evasion: retroceder hasta ver piso y luego girar alejandose del vacio. */
-static void ejecutar_borde(float ds_paso) {
+/* Un paso (50 ms) de la retirada: retroceder hasta ver piso y luego girar alejandose. */
+static void ejecutar_retirada(float ds_paso) {
     bd_tiempo_ms += CONTROL_PERIODO_MS;
     if (bd_tiempo_ms >= BORDE_EVASION_TIMEOUT_MS) {
-        navegacion_fallo(ALERTA_BORDE);
+        navegacion_fallo(bd_choque ? ALERTA_CHOQUE : ALERTA_BORDE);
         return;
     }
+    const float retro_min = bd_choque ? PARACHOQUES_RETROCESO_MM : BORDE_RETROCESO_MM;
     const borde_lado_t vacio = borde_lado_actual();
 
     if (bd_fase == BD_RETROCESO) {
@@ -447,12 +461,12 @@ static void ejecutar_borde(float ds_paso) {
         }
         if (vacio != BORDE_NINGUNO && bd_retro_mm >= BORDE_RETROCESO_MAX_MM) {
             navegacion_fallo(ALERTA_BORDE);     /* robot levantado o sensor defectuoso */
-        } else if (vacio == BORDE_NINGUNO && bd_retro_mm >= BORDE_RETROCESO_MM) {
+        } else if (vacio == BORDE_NINGUNO && bd_retro_mm >= retro_min) {
             traccion_detener();
             if (rutina == RUTINA_ZIGZAG) {
                 reanudar_zigzag_tras_vacio();
             } else {
-                rumbo_meta_deg = est.yaw_deg + bd_giro_deg;
+                rumbo_meta_deg = est.yaw_deg + giro_retirada();
                 bd_fase = BD_GIRO;
             }
         } else {
@@ -463,7 +477,7 @@ static void ejecutar_borde(float ds_paso) {
 
     /* BD_GIRO: si el giro lleva un sensor sobre el vacio, vuelve a retroceder. */
     if (vacio != BORDE_NINGUNO) {
-        iniciar_evasion_borde(vacio);
+        iniciar_retirada(false, (unsigned)vacio);
         return;
     }
     if (comandar_giro()) {
@@ -474,14 +488,32 @@ static void ejecutar_borde(float ds_paso) {
 /* Reaccion inmediata a un vacio: no espera al paso de control de 50 ms. */
 void navegacion_atender_borde(void) {
     if (est.modo != MODO_LIMPIEZA && est.modo != MODO_EVASION && est.modo != MODO_ESPERA_TOF) {
-        if (est.modo != MODO_BORDE) {
+        if (!en_retirada()) {
             (void)borde_consumir_evento();      /* quieto o en seguridad: nada que evadir */
         }
         return;
     }
     const borde_lado_t lado = borde_consumir_evento();
     if (lado != BORDE_NINGUNO) {
-        iniciar_evasion_borde(lado);
+        iniciar_retirada(false, (unsigned)lado);
+    }
+}
+
+/* Reaccion inmediata a un contacto del parachoques (izq/der: pulsaciones nuevas de este tick). */
+void navegacion_atender_parachoques(bool izq, bool der) {
+    const unsigned lado = (izq ? (unsigned)BORDE_IZQ : 0u) | (der ? (unsigned)BORDE_DER : 0u);
+    if (lado == 0u) {
+        return;
+    }
+    if (en_retirada() && bd_fase == BD_RETROCESO) {
+        if (bd_choque) {
+            bd_lado |= lado;                    /* el otro lado llego tarde: choque de frente */
+        }
+        return;                                 /* ya va hacia atras */
+    }
+    if (est.modo == MODO_LIMPIEZA || est.modo == MODO_EVASION || est.modo == MODO_ESPERA_TOF
+        || en_retirada()) {
+        iniciar_retirada(true, lado);           /* en un giro de retirada: vuelve a empezar */
     }
 }
 
@@ -616,7 +648,7 @@ void navegacion_detener(void) {
     rutina = RUTINA_NINGUNA;
     reiniciar_borde();
     if (est.modo == MODO_LIMPIEZA || est.modo == MODO_EVASION || est.modo == MODO_ESPERA_TOF ||
-        est.modo == MODO_BORDE) {
+        en_retirada()) {
         est.modo = MODO_REPOSO;
         ev.fase = EV_INACTIVA;
         est.fase_evasion = EV_INACTIVA;
@@ -693,7 +725,7 @@ void navegacion_atender(void) {
     actualizar_kalman_y_pose(tr.ds_a, tr.ds_b, d_yaw_imu);
 
     if (est.modo != MODO_LIMPIEZA && est.modo != MODO_EVASION && est.modo != MODO_ESPERA_TOF &&
-        est.modo != MODO_BORDE) {
+        !en_retirada()) {
         return;
     }
 
@@ -709,8 +741,8 @@ void navegacion_atender(void) {
     }
 
     const float ds_paso = 0.5f * (tr.ds_a + tr.ds_b);
-    if (est.modo == MODO_BORDE) {
-        ejecutar_borde(ds_paso);
+    if (en_retirada()) {
+        ejecutar_retirada(ds_paso);
         return;
     }
 
@@ -762,6 +794,7 @@ const char *navegacion_nombre_modo(modo_t m) {
         case MODO_EVASION:        return "EVASION";
         case MODO_ESPERA_TOF:     return "ESPERA_TOF";
         case MODO_BORDE:          return "BORDE";
+        case MODO_CHOQUE:         return "CHOQUE";
         default:                  return "DESCONOCIDO";
     }
 }
@@ -775,6 +808,7 @@ const char *navegacion_nombre_alerta(alerta_t a) {
         case ALERTA_TOF:            return "ToF fallo";
         case ALERTA_EVASION:        return "evasion bloqueada";
         case ALERTA_BORDE:          return "borde";
+        case ALERTA_CHOQUE:         return "choques repetidos";
         case ALERTA_GIRO:           return "giro sin avance";
         case ALERTA_ENCODER:        return "encoder invertido";
         default:                    return "desconocida";

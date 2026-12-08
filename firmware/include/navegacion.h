@@ -14,7 +14,8 @@ typedef enum {
     MODO_SEGURIDAD,
     MODO_EVASION,
     MODO_ESPERA_TOF,
-    MODO_BORDE
+    MODO_BORDE,
+    MODO_CHOQUE
 } modo_t;
 
 typedef enum {
@@ -26,7 +27,8 @@ typedef enum {
     ALERTA_EVASION,
     ALERTA_BORDE,
     ALERTA_GIRO,
-    ALERTA_ENCODER
+    ALERTA_ENCODER,
+    ALERTA_CHOQUE
 } alerta_t;
 
 typedef struct {
@@ -81,6 +83,9 @@ void navegacion_fallo(alerta_t alerta);
 
 /* Reacciona a los sensores anticaida: frena y arranca la evasion (cada tick tras borde_atender). */
 void navegacion_atender_borde(void);
+
+/* Reacciona al parachoques: retrocede, gira alejandose del contacto y sigue (RF-03). */
+void navegacion_atender_parachoques(bool izq, bool der);
 
 /* Copia el estado actual de navegacion. */
 void navegacion_obtener_estado(navegacion_estado_t *out);

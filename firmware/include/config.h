@@ -159,8 +159,15 @@
 #define BORDE_MAX_EVASIONES     5u      /* evasiones seguidas antes de pasar a seguridad */
 #define BORDE_REARME_MM         300.0f  /* avance que reinicia el conteo de evasiones seguidas */
 
+/* --- Parachoques (RF-03): 2 microinterruptores frontales, entre el pin y GND --- */
+#define GP_PARACHOQUES_IZQ      16u     /* pin fisico 21 */
+#define GP_PARACHOQUES_DER      17u     /* pin fisico 22 */
+#define PARACHOQUES_NIVEL_ACTIVO 0u     /* 0: normalmente abierto (pulsado = GND); 1: normalmente cerrado */
+#define PARACHOQUES_CONFIRMA_MS 20u     /* antirrebote: 4 muestras de 5 ms */
+#define PARACHOQUES_RETROCESO_MM 60.0f  /* retroceso tras el choque, para poder girar */
+#define PARACHOQUES_GIRO_DEG    90.0f   /* giro alejandose del lado tocado */
+
 /* --- Pines reservados para modulos de companeros (integracion futura) ---
- * Parachoques (RF-03):        definir GP_PARACHOQUES_IZQ / DER
  * Succion MOSFET:             definir GP_SUCCION
  * Boton START/STOP, LED, buz: definir GP_BOTON, GP_LED, GP_BUZZER
  */

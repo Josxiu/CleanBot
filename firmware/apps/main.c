@@ -8,6 +8,7 @@
 #include "borde.h"
 #include "config.h"
 #include "imu.h"
+#include "microinterruptores.h"
 #include "navegacion.h"
 #include "systick.h"
 #include "tof.h"
@@ -21,6 +22,10 @@
 /* Unicas variables tocadas por isr_systick. */
 static volatile uint32_t ticks_5ms = 0u;
 static volatile bool flag_tick_5ms = false;
+
+/* Microinterruptores del parachoques (RF-03). */
+static boton_t choque_izq;
+static boton_t choque_der;
 
 /* Banderas de tareas periodicas despachadas desde main. */
 static bool flag_control = false;
@@ -62,6 +67,11 @@ static void atender_tick(void) {
     imu_pedir_lectura();
     borde_atender();            /* anticaida: filtro por conteo, 1 muestra por tick */
     navegacion_atender_borde(); /* reaccion inmediata al vacio */
+    boton_atender(&choque_izq); /* parachoques: antirrebote por conteo */
+    boton_atender(&choque_der);
+    const bool toco_izq = boton_fue_presionado(&choque_izq);
+    const bool toco_der = boton_fue_presionado(&choque_der);
+    navegacion_atender_parachoques(toco_izq, toco_der);
     tof_vigilar();              /* vigencia 150 ms y respaldo por nivel sin bloquear */
     supervisar_tof();           /* avisa a navegacion si hubo vencimiento o FALLO */
     if (++n_ctrl >= TICKS_CONTROL) {
@@ -104,10 +114,14 @@ static void iniciar(void) {
     traccion_iniciar();
     navegacion_iniciar();
     borde_iniciar();
+    boton_iniciar(&choque_izq, GP_PARACHOQUES_IZQ, PARACHOQUES_NIVEL_ACTIVO,
+                  PARACHOQUES_CONFIRMA_MS / PERIODO_BASE_MS);
+    boton_iniciar(&choque_der, GP_PARACHOQUES_DER, PARACHOQUES_NIVEL_ACTIVO,
+                  PARACHOQUES_CONFIRMA_MS / PERIODO_BASE_MS);
     if (watchdog_caused_reboot()) {
         navegacion_inhibir_arranque();  /* queda quieto tras reinicio por watchdog */
     }
-    /* Integracion futura: iniciar boton/LED/buzzer, parachoques y succion. */
+    /* Integracion futura: iniciar boton/LED/buzzer y succion. */
 
     sleep_ms(500);
     while (!imu_iniciar()) {
@@ -159,7 +173,7 @@ int main(void) {
         if (flag_tof_dato || flag_tof_i2c) {
             atender_tof();
         }
-        /* Integracion futura: if (flag_boton) / if (flag_parachoques) */
+        /* Integracion futura: if (flag_boton) */
         if (flag_control) {
             flag_control = false;
             paso_control();
