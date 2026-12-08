@@ -1,14 +1,16 @@
 # Puente Wi-Fi del CleanBot en MicroPython (ESP32-S3 DevKitC-1).
 #
 # La Pico manda cada 100 ms por su UART una linea:
-#   seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,tof_mm,tof,borde,succion,succion_permitida
+#   seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,tof_mm,tof,borde,succion,succion_permitida,vel,
+#   choque,inclinacion,imu_fallos,pausa
 # La ESP la reenvia por UDP al puerto 5005, donde la recibe trayectoria_udp.py. El visor
 # manda "hola" cada segundo al puerto 5006: mientras llegue, la ESP le envia directo al PC
 # (con reintentos del Wi-Fi); si no, envia en difusion a toda la red.
 #
 # Ordenes remotas (una letra, se pasan tal cual a la Pico por GPIO13):
-#   B rebote, Z zigzag, L recta, D detener, R restablecer, V ventilador, A apagar ventilador
-# Llegan del visor ("orden:Z" al puerto 5006) o de la pagina (http://cleanbot.local/).
+#   B rebote, Z zigzag, L recta, D pausar, C continuar, R restablecer, V ventilador, A apagar ventilador
+#   M + RPM fija la velocidad de avance (a la Pico va "M80" con fin de linea)
+# Llegan del visor ("orden:Z" u "orden:M80" al puerto 5006) o de la pagina (/orden?c=M80).
 #
 # Conexiones (las cuatro juntas al final de la fila izquierda de la ESP):
 #   Pico GP4 (UART1 TX, pin 6)  ->  ESP GPIO14 (RX)
@@ -37,7 +39,7 @@ PIN_RX_PICO = 14            # llega del GP4 (TX) de la Pico
 PIN_TX_PICO = 13            # va al GP5 (RX) de la Pico
 PICO_VIGENTE_MS = 1000      # sin lineas en 1 s se considera sin datos
 REINTENTO_MS = 10000        # reintento de conexion si se cae el Wi-Fi
-ORDENES = b"BZLDRVA"
+ORDENES = b"BZLDCRVA"
 
 uart = UART(1, 115200, rx=PIN_RX_PICO, tx=PIN_TX_PICO, rxbuf=4096)
 led = neopixel.NeoPixel(Pin(48), 1)
@@ -105,10 +107,14 @@ def conectar():
     print("Ninguna red conocida al aire:", ", ".join(s for s, _ in REDES))
 
 
-def mandar_orden(c):
-    if c in ORDENES:
-        uart.write(bytes([c]))
-        print("Orden a la Pico:", chr(c))
+def mandar_orden(texto):
+    """Una letra de ORDENES, o M seguida de las RPM (ej. b"M80")."""
+    if texto[:1] == b"M" and 1 < len(texto) <= 4 and texto[1:].isdigit():
+        uart.write(texto + b"\n")
+        print("Velocidad a la Pico:", texto[1:].decode(), "RPM")
+    elif texto and texto[0] in ORDENES:
+        uart.write(texto[:1])
+        print("Orden a la Pico:", chr(texto[0]))
 
 
 def pc_activo():
@@ -126,7 +132,7 @@ def leer_udp():
     except OSError:
         return
     if datos.startswith(b"orden:") and len(datos) > 6:
-        mandar_orden(datos[6])
+        mandar_orden(datos[6:].strip())
     if ip_pc != origen[0]:
         print("PC conectado:", origen[0])
     ip_pc = origen[0]
@@ -172,6 +178,10 @@ def estado_json():
             e.update(tof_mm=int(c[13]), tof=c[14], borde=int(c[15]))
         if len(c) >= 18:
             e.update(succion=int(c[16]), succion_permitida=int(c[17]))
+        if len(c) >= 19:
+            e.update(vel=float(c[18]))
+        if len(c) >= 23:
+            e.update(choque=int(c[19]), incl=float(c[20]), imu_fallos=int(c[21]), pausa=int(c[22]))
     except ValueError:
         pass
     return json.dumps(e).encode()
@@ -197,7 +207,7 @@ def atender_web():
         if ruta.startswith(b"/estado"):
             responder(cli, b"application/json", estado_json())
         elif ruta.startswith(b"/orden?c=") and len(ruta) > 9:
-            mandar_orden(ruta[9])
+            mandar_orden(ruta[9:])
             responder(cli, b"text/plain", b"ok")
         else:
             responder(cli, b"text/html; charset=utf-8", PAGINA)

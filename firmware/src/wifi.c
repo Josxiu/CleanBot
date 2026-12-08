@@ -1,8 +1,7 @@
 /* Subsistema Wi-Fi por puente ESP32: la Pico manda el estado por UART con DMA y la ESP
  * lo reenvia al PC por UDP y lo muestra en su pagina HTTP (RF-05). Las ordenes remotas
- * (una letra) vuelven por la misma UART y se leen por sondeo con flag_wifi. */
+ * (una letra, o M + RPM + fin de linea) vuelven por la misma UART y se leen por sondeo con flag_wifi. */
 #include "wifi.h"
-#include "borde.h"
 #include "config.h"
 #include "succion.h"
 #include "traccion.h"
@@ -14,17 +13,20 @@
 #include "pico/time.h"
 
 #define LLAMADAS_ENVIO  (WIFI_ENVIO_PERIODO_MS / WIFI_PERIODO_MS)
-#define LINEA_MAX       192u
+#define LINEA_MAX       224u
 
 static bool iniciado = false;
 static navegacion_estado_t estado_web;
+static wifi_sensores_t sensores;
 static char linea[LINEA_MAX];   /* el DMA la lee mientras sale por la UART */
 static int canal_dma = -1;
 static uint32_t seq = 0u;
 static void (*al_recibir_orden)(char) = NULL;
+static void (*al_recibir_velocidad)(float) = NULL;
 
 /* Arma seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,
- * tof_mm,tof,borde,succion,succion_permitida y la deja saliendo por la UART sin esperar. */
+ * tof_mm,tof,borde,succion,succion_permitida,vel,choque,inclinacion,imu_fallos,pausa
+ * y la deja saliendo por la UART sin esperar. */
 static void enviar_trayectoria(void) {
     if (dma_channel_is_busy((uint)canal_dma)) {
         return;   /* la linea anterior no ha terminado de salir: se salta esta */
@@ -33,7 +35,7 @@ static void enviar_trayectoria(void) {
     traccion_obtener_estado(&tr);
     const uint32_t t_ms = to_ms_since_boot(get_absolute_time());
     const int n = snprintf(linea, sizeof(linea),
-                           "%lu,%lu,%.1f,%.1f,%.2f,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%u,%s,%u,%u,%u\n",
+                           "%lu,%lu,%.1f,%.1f,%.2f,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%u,%s,%u,%u,%u,%.0f,%u,%.1f,%lu,%u\n",
                            (unsigned long)seq, (unsigned long)t_ms,
                            estado_web.x_mm, estado_web.y_mm, estado_web.yaw_deg,
                            navegacion_nombre_modo(estado_web.modo),
@@ -41,13 +43,39 @@ static void enviar_trayectoria(void) {
                            tr.meta_a, tr.rpm_a, tr.meta_b, tr.rpm_b, tr.pwm_a, tr.pwm_b,
                            (unsigned)estado_web.distancia_mm,
                            obstaculo_nombre(estado_web.estado_tof),
-                           (unsigned)borde_lado_actual(),
-                           (unsigned)succion_encendida(), (unsigned)succion_permitida());
+                           (unsigned)sensores.borde,
+                           (unsigned)succion_encendida(), (unsigned)succion_permitida(),
+                           navegacion_velocidad(), (unsigned)sensores.choque, sensores.inclinacion,
+                           (unsigned long)sensores.imu_fallos, (unsigned)estado_web.pausada);
     if (n <= 0 || (size_t)n >= sizeof(linea)) {
         return;
     }
     dma_channel_transfer_from_buffer_now((uint)canal_dma, linea, (uint32_t)n);
     seq++;
+}
+
+/* Ordenes de una letra; "M120" + fin de linea junta los digitos y entrega la velocidad. */
+static void leer_caracter(char c) {
+    static bool leyendo_vel = false;
+    static uint32_t valor = 0u;
+
+    if (leyendo_vel) {
+        if (c >= '0' && c <= '9' && valor < 1000u) {
+            valor = valor * 10u + (uint32_t)(c - '0');
+        } else {
+            leyendo_vel = false;
+            if (c == '\n' && al_recibir_velocidad != NULL) {
+                al_recibir_velocidad((float)valor);
+            }
+        }
+        return;
+    }
+    if (c == 'M') {
+        leyendo_vel = true;
+        valor = 0u;
+    } else if (al_recibir_orden != NULL && c >= 'A' && c <= 'Z') {
+        al_recibir_orden(c);
+    }
 }
 
 bool wifi_iniciar(void) {
@@ -84,10 +112,7 @@ void wifi_atender(void) {
     }
     /* La FIFO guarda 32 bytes: a 25 ms entre lecturas no se pierde ninguna orden */
     while (uart_is_readable(UART_ESP)) {
-        const char orden = (char)uart_getc(UART_ESP);
-        if (al_recibir_orden != NULL && orden >= 'A' && orden <= 'Z') {
-            al_recibir_orden(orden);
-        }
+        leer_caracter((char)uart_getc(UART_ESP));
     }
     if (++n_envio >= LLAMADAS_ENVIO) {
         n_envio = 0u;
@@ -97,6 +122,14 @@ void wifi_atender(void) {
 
 void wifi_registrar_orden(void (*al_recibir)(char orden)) {
     al_recibir_orden = al_recibir;
+}
+
+void wifi_registrar_velocidad(void (*al_recibir)(float rpm)) {
+    al_recibir_velocidad = al_recibir;
+}
+
+void wifi_actualizar_sensores(const wifi_sensores_t *s) {
+    sensores = *s;
 }
 
 void wifi_actualizar_estado(const navegacion_estado_t *e) {

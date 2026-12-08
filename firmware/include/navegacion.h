@@ -45,6 +45,7 @@ typedef struct {
     bool permiso_tof;
     bool tof_valida;
     bool tof_activo;
+    bool pausada;                  /* D detuvo una rutina que C puede retomar */
 } navegacion_estado_t;
 
 /* Inicializa odometria, filtro de Kalman 1D y maquina de estados. */
@@ -87,8 +88,15 @@ void navegacion_atender_borde(void);
 /* Reacciona al parachoques: retrocede, gira alejandose del contacto y sigue (RF-03). */
 void navegacion_atender_parachoques(bool izq, bool der);
 
-/* Orden remota de una letra: B rebote, Z zigzag, L recta, D detener, R restablecer. */
+/* Orden remota de una letra: B rebote, Z zigzag, L recta, D pausar, C continuar, R restablecer, V/A ventilador. */
 void navegacion_ejecutar_orden(char orden);
+
+/* Orden C: retoma la rutina que D pauso, sin reiniciar la posicion. */
+void navegacion_continuar(void);
+
+/* Orden remota M: fija la velocidad de avance en carriles (recortada a los limites de config.h). */
+void navegacion_fijar_velocidad(float rpm);
+float navegacion_velocidad(void);
 
 /* Copia el estado actual de navegacion. */
 void navegacion_obtener_estado(navegacion_estado_t *out);

@@ -1,4 +1,5 @@
 /* Programa principal del CleanBot: Polling + Interrupciones estricto con __wfi(). */
+#include <math.h>
 #include <stdio.h>
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
@@ -89,6 +90,20 @@ static void atender_tick(void) {
     }
 }
 
+/* Pasa al Wi-Fi las lecturas de los sensores para revisarlos desde el visor. */
+static void informar_sensores(void) {
+    imu_estado_t imu;
+    imu_obtener_estado(&imu);
+    const wifi_sensores_t s = {
+        .borde = (uint8_t)borde_lado_actual(),
+        .choque = (uint8_t)((boton_esta_presionado(&choque_izq) ? 1u : 0u)
+                            | (boton_esta_presionado(&choque_der) ? 2u : 0u)),
+        .inclinacion = fmaxf(fabsf(imu.roll), fabsf(imu.pitch)),
+        .imu_fallos = imu.fallos
+    };
+    wifi_actualizar_sensores(&s);
+}
+
 static void paso_control(void) {
     navegacion_estado_t est;
     traccion_atender();
@@ -96,6 +111,7 @@ static void paso_control(void) {
     navegacion_obtener_estado(&est);
     succion_atender(navegacion_andando(est.modo));  /* apagada en reposo, seguridad y deposito lleno */
     wifi_actualizar_estado(&est);
+    informar_sensores();
 }
 
 static void imprimir_telemetria(void) {
@@ -120,7 +136,7 @@ static void iniciar(void) {
                   PARACHOQUES_CONFIRMA_MS / PERIODO_BASE_MS);
     boton_iniciar(&choque_der, GP_PARACHOQUES_DER, PARACHOQUES_NIVEL_ACTIVO,
                   PARACHOQUES_CONFIRMA_MS / PERIODO_BASE_MS);
-    if (watchdog_caused_reboot()) {
+    if (watchdog_enable_caused_reboot()) {   /* solo cuelgues; no el reinicio al cargar el .uf2 */
         navegacion_inhibir_arranque();  /* queda quieto tras reinicio por watchdog */
     }
     succion_iniciar();
@@ -134,6 +150,7 @@ static void iniciar(void) {
 
     (void)wifi_iniciar();
     wifi_registrar_orden(navegacion_ejecutar_orden);
+    wifi_registrar_velocidad(navegacion_fijar_velocidad);
 
     /* Si el ToF no responde, el robot sigue sin el (zigzag por distancia fija). */
     const tof_config_t cfg_tof = { TOF_BUS_I2C, TOF_PIN_SDA, TOF_PIN_SCL, TOF_PIN_IRQ, TOF_BUS_HZ };

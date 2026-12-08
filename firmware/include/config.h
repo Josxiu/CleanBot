@@ -93,7 +93,10 @@
 /* --- Navegacion, filtro de Kalman 1D (RF-01) y deposito por tiempo (Simp. #6) --- */
 #define KALMAN_Q_DEG2           0.05f   /* varianza de proceso del giroscopio Z */
 #define KALMAN_R_DEG2           4.0f    /* varianza de medicion del giro por encoders */
-#define VEL_LIMPIEZA_RPM        100.0f
+#define VEL_LIMPIEZA_RPM        100.0f  /* avance inicial sin ToF; se cambia con la orden M */
+#define VEL_AVANCE_MIN_RPM      30.0f   /* limites de la orden remota M (velocidad de avance) */
+#define VEL_AVANCE_MAX_RPM      150.0f
+#define VEL_AVANCE_MAX_TOF_RPM  60.0f   /* tope con ToF activo hasta medir la distancia de frenado */
 #define VEL_GIRO_RPM            60.0f
 #define K_RUMBO                 0.0f    /* correccion de rumbo apagada: ambas ruedas a la misma meta (antes 1.5) */
 #define CORR_RUMBO_MAX          25.0f
@@ -111,7 +114,7 @@
 #define ARRANQUE_RECTA_2M       1
 #define ARRANQUE_ZIGZAG         2
 #define ARRANQUE_REBOTE         3
-#define MODO_ARRANQUE           ARRANQUE_REPOSO   /* espera la orden del visor o del celular */
+#define MODO_ARRANQUE           ARRANQUE_REBOTE   /* arranca solo tras calibrar (REPOSO = espera orden Wi-Fi) */
 
 /* --- ToF VL53L0X (RF-02): I2C0 aparte de la IMU --- */
 #define TOF_BUS_I2C             i2c0

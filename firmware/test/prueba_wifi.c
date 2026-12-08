@@ -1,4 +1,7 @@
-/* Prueba del puente Wi-Fi: recorrido simulado (zigzag, ToF, obstaculo, borde, deposito) y ordenes remotas. */
+/* Prueba del puente Wi-Fi: recorrido simulado (zigzag, ToF, obstaculo, borde, deposito) y ordenes remotas
+ * (D pausa y C continua, velocidad con M y ventilador con V/A; las metas de RPM se ven, las medidas
+ * quedan en 0 sin motores). Sensores simulados: choque a los 25 s, borde a los 40 s y fallas del IMU
+ * entre los 60 y 66 s para ver el aviso en rojo. */
 #include <math.h>
 #include <stdio.h>
 #include "pico/stdlib.h"
@@ -7,19 +10,24 @@
 
 #include "config.h"
 #include "navegacion.h"
+#include "succion.h"
 #include "systick.h"
+#include "traccion.h"
 #include "wifi.h"
 
 #define TICKS_WIFI      (WIFI_PERIODO_MS / PERIODO_BASE_MS)
 #define TICKS_SIM       (100u / PERIODO_BASE_MS)   /* paso de simulacion cada 100 ms */
-#define SIM_AVANCE_MM   15.0f                       /* 150 mm/s */
+#define SIM_AVANCE_MM   15.0f                       /* 150 mm/s a VEL_LIMPIEZA_RPM */
 #define SIM_GIRO_DEG    9.0f                        /* 90 grados por segundo */
 #define SIM_CARRIL_MM   1400.0f
 #define SIM_PASO_MM     200.0f
 #define SIM_PASO_OBST   150u                        /* obstaculo a los 15 s */
+#define SIM_PASO_CHOQUE 250u                        /* parachoques izquierdo a los 25 s */
 #define SIM_PASO_BORDE  400u                        /* borde a los 40 s */
 #define SIM_PAUSA       20u                         /* 2 s detenido en cada evento */
 #define SIM_FIN_S       90u                         /* deposito lleno a los 90 s */
+#define SIM_IMU_FALLA_INI 600u                      /* IMU fallando entre los 60 y 66 s */
+#define SIM_IMU_FALLA_FIN 660u
 
 typedef enum { TRAMO_CARRIL, TRAMO_GIRO1, TRAMO_PASO, TRAMO_GIRO2 } tramo_t;
 
@@ -29,6 +37,7 @@ static bool flag_wifi = false;
 static bool flag_sim = false;
 
 static navegacion_estado_t sim = { 0 };
+static wifi_sensores_t sensores = { 0 };
 
 /* ISR del SysTick (cada 5 ms): solo cuenta y levanta bandera. */
 static void al_systick(void) {
@@ -68,6 +77,7 @@ static void arrancar(void) {
     recorrido = girado = 0.0f;
     sentido = 1.0f;
     pasos = pausa = 0u;
+    sim.pausada = false;
     sim.modo = MODO_LIMPIEZA;
 }
 
@@ -76,13 +86,20 @@ static void al_recibir_orden(char orden) {
     printf("Orden remota: %c\n", orden);
     if ((orden == 'B' || orden == 'Z' || orden == 'L') && sim.modo == MODO_REPOSO) {
         arrancar();
-    } else if (orden == 'D' && sim.modo != MODO_DEPOSITO_LLENO) {
-        sim.modo = MODO_REPOSO;
+    } else if (orden == 'D' && sim.modo != MODO_DEPOSITO_LLENO && sim.modo != MODO_REPOSO) {
+        sim.modo = MODO_REPOSO;   /* pausa: conserva tramo, posicion y tiempo */
+        sim.pausada = true;
         pausa = 0u;
+    } else if (orden == 'C' && sim.modo == MODO_REPOSO && sim.pausada) {
+        sim.modo = MODO_LIMPIEZA;
+        sim.pausada = false;
     } else if (orden == 'R') {
         sim.modo = MODO_REPOSO;
+        sim.pausada = false;
         sim.alerta = ALERTA_NINGUNA;
         sim.tiempo_operacion_s = 0u;
+    } else if (orden == 'V' || orden == 'A') {
+        succion_permitir(orden == 'V');
     }
 }
 
@@ -97,7 +114,16 @@ static void paso_simulacion(void) {
                navegacion_nombre_alerta(sim.alerta), sim.x_mm, sim.y_mm, sim.yaw_deg,
                (unsigned)sim.distancia_mm);
     }
+    succion_atender(sim.modo == MODO_LIMPIEZA || sim.modo == MODO_EVASION);
+    sensores.inclinacion = 1.5f + sinf((float)pasos * 0.05f);   /* vaiven del piso */
+    sensores.borde = (sim.modo == MODO_BORDE) ? 2u : 0u;
+    sensores.choque = (sim.modo == MODO_CHOQUE && pausa > SIM_PAUSA - 5u) ? 1u : 0u;
+    if (pasos >= SIM_IMU_FALLA_INI && pasos < SIM_IMU_FALLA_FIN) {
+        sensores.imu_fallos++;
+    }
+    wifi_actualizar_sensores(&sensores);
     if (sim.modo == MODO_REPOSO || sim.modo == MODO_DEPOSITO_LLENO) {
+        traccion_fijar_metas(0.0f, 0.0f);
         wifi_actualizar_estado(&sim);
         return;
     }
@@ -117,20 +143,27 @@ static void paso_simulacion(void) {
         sim.estado_tof = TOF_OBSTACULO;
         sim.distancia_mm = 90u;
         pausa = SIM_PAUSA;
+    } else if (pasos == SIM_PASO_CHOQUE) {
+        sim.modo = MODO_CHOQUE;    /* retrocede y sigue: sin alerta */
+        pausa = SIM_PAUSA;
     } else if (pasos == SIM_PASO_BORDE) {
         sim.modo = MODO_BORDE;
         sim.alerta = ALERTA_BORDE;
         pausa = SIM_PAUSA;
     } else if (tramo == TRAMO_CARRIL || tramo == TRAMO_PASO) {
         const float largo = (tramo == TRAMO_CARRIL) ? SIM_CARRIL_MM : SIM_PASO_MM;
-        avanzar(SIM_AVANCE_MM);
-        recorrido += SIM_AVANCE_MM;
+        const float vel = navegacion_velocidad();
+        const float paso = SIM_AVANCE_MM * vel / VEL_LIMPIEZA_RPM;   /* avanza segun la orden M */
+        traccion_fijar_metas(vel, vel);
+        avanzar(paso);
+        recorrido += paso;
         sim.distancia_mm = (uint16_t)(largo - recorrido + 100.0f);   /* el ToF ve la pared del fondo */
         if (recorrido >= largo) {
             tramo = (tramo == TRAMO_CARRIL) ? TRAMO_GIRO1 : TRAMO_GIRO2;
             girado = 0.0f;
         }
     } else {
+        traccion_fijar_metas(-sentido * VEL_GIRO_RPM, sentido * VEL_GIRO_RPM);
         sim.yaw_deg += sentido * SIM_GIRO_DEG;
         girado += SIM_GIRO_DEG;
         sim.distancia_mm = 500u;
@@ -150,12 +183,14 @@ static void paso_simulacion(void) {
 static void iniciar(void) {
     stdio_init_all();
     sleep_ms(2000);
-    printf("Prueba Wi-Fi por ESP32: espera una orden (B, Z o L) y simula el zigzag; D detiene, R restablece\n");
+    printf("Prueba Wi-Fi por ESP32: espera una orden (B, Z o L) y simula el zigzag; D detiene, R restablece, C continua, M velocidad, V/A ventilador\n");
 
     if (!wifi_iniciar()) {
         printf("ERROR: no hay canal DMA libre para la UART de la ESP32\n");
     }
     wifi_registrar_orden(al_recibir_orden);
+    wifi_registrar_velocidad(navegacion_fijar_velocidad);
+    succion_iniciar();
     sim.modo = MODO_REPOSO;
     sim.alerta = ALERTA_NINGUNA;
     sim.estado_tof = TOF_LIBRE;

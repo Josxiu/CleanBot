@@ -29,6 +29,7 @@ static float yaw_anterior = 0.0f;
 static uint32_t tiempo_operacion_ms = 0u;
 
 static rutina_t rutina = RUTINA_NINGUNA;
+static rutina_t rutina_pausada = RUTINA_NINGUNA;   /* la que pauso D; C la retoma */
 static zigzag_fase_t zz_fase = ZZ_CARRIL;
 static float tramo_meta_mm = 0.0f;
 static float tramo_recorrido_mm = 0.0f;
@@ -39,6 +40,7 @@ static evasion_t ev;
 static uint64_t ahora_tof, inicio_espera;
 static int   zz_sentido_giro = 1;       /* +1 izquierda, -1 derecha */
 static bool  arranque_inhibido = false; /* true tras reinicio por watchdog */
+static float vel_avance_rpm = VEL_LIMPIEZA_RPM; /* avance en carriles, ajustable con la orden M */
 
 static float limitar(float x, float min_v, float max_v) {
     if (x < min_v) {
@@ -57,12 +59,12 @@ static void comandar_recto(float rpm_base) {
     traccion_fijar_metas(rpm_base - corr, rpm_base + corr);
 }
 
-/* Velocidad de avance: sin ToF la de limpieza; con ToF la prudente, y menor si no ve pared. */
+/* Velocidad de avance: la fijada (orden M), y menor si el ToF no ve pared. */
 static float vel_avance(void) {
-    if (!usar_tof) {
-        return VEL_LIMPIEZA_RPM;
+    if (usar_tof && ultimo_tof.estado == TOF_SIN_RETORNO) {
+        return fminf(vel_avance_rpm, VEL_SIN_RETORNO_RPM);
     }
-    return (ultimo_tof.estado == TOF_SIN_RETORNO) ? VEL_SIN_RETORNO_RPM : VEL_TOF_AVANCE_RPM;
+    return vel_avance_rpm;
 }
 
 /* Vigilancia del giro en curso: objetivo, menor error alcanzado y pasos sin acercarse. */
@@ -147,6 +149,7 @@ void navegacion_fallo(alerta_t alerta) {
 
 void navegacion_activar_tof(void) {
     usar_tof = true;
+    vel_avance_rpm = VEL_TOF_AVANCE_RPM;   /* arranque prudente con ToF */
     est.tof_activo = true;
     est.estado_tof = TOF_SIN_DATOS;
     est.permiso_tof = false;
@@ -544,7 +547,7 @@ static void ejecutar_zigzag(float ds_paso) {
                 rumbo_meta_deg += 90.0f * (float)zz_sentido_giro;
                 zz_fase = ZZ_GIRO_1;
             } else {
-                comandar_recto(VEL_LIMPIEZA_RPM);
+                comandar_recto(vel_avance_rpm);
             }
             break;
 
@@ -562,7 +565,7 @@ static void ejecutar_zigzag(float ds_paso) {
                 rumbo_meta_deg += 90.0f * (float)zz_sentido_giro;
                 zz_fase = ZZ_GIRO_2;
             } else {
-                comandar_recto(VEL_LIMPIEZA_RPM);
+                comandar_recto(vel_avance_rpm);
             }
             break;
 
@@ -605,6 +608,8 @@ void navegacion_iniciar_recta(float distancia_mm) {
     navegacion_reiniciar_pose();
     reiniciar_borde();
     rutina = RUTINA_RECTA;
+    rutina_pausada = RUTINA_NINGUNA;
+    est.pausada = false;
     tramo_meta_mm = distancia_mm;
     tramo_recorrido_mm = 0.0f;
     rumbo_meta_deg = 0.0f;
@@ -618,6 +623,8 @@ void navegacion_iniciar_zigzag(void) {
     navegacion_reiniciar_pose();
     reiniciar_borde();
     rutina = RUTINA_ZIGZAG;
+    rutina_pausada = RUTINA_NINGUNA;
+    est.pausada = false;
     zz_fase = ZZ_CARRIL;
     ev.fase = EV_INACTIVA;
     est.fase_evasion = EV_INACTIVA;
@@ -638,10 +645,34 @@ void navegacion_iniciar_rebote(void) {
     navegacion_reiniciar_pose();
     reiniciar_borde();
     rutina = RUTINA_REBOTE;
+    rutina_pausada = RUTINA_NINGUNA;
+    est.pausada = false;
     rb_fase = RB_AVANCE;
     rb_giros_seguidos = 0u;
     rb_avance_mm = 0.0f;
     rumbo_meta_deg = 0.0f;
+    est.modo = MODO_LIMPIEZA;
+}
+
+/* Orden D: detiene y guarda la rutina en curso para que C la retome. */
+static void pausar(void) {
+    const rutina_t en_curso = rutina;
+    navegacion_detener();
+    if (est.modo == MODO_REPOSO && en_curso != RUTINA_NINGUNA) {
+        rutina_pausada = en_curso;
+        est.pausada = true;
+    }
+}
+
+void navegacion_continuar(void) {
+    const bool sin_permiso = usar_tof && !ultimo_tof.permiso && rutina_pausada != RUTINA_REBOTE;
+    if (est.modo != MODO_REPOSO || rutina_pausada == RUTINA_NINGUNA || sin_permiso) {
+        return;
+    }
+    reiniciar_borde();
+    rutina = rutina_pausada;            /* fase, tramo y rumbo meta siguen como los dejo D */
+    rutina_pausada = RUTINA_NINGUNA;
+    est.pausada = false;
     est.modo = MODO_LIMPIEZA;
 }
 
@@ -651,12 +682,23 @@ void navegacion_ejecutar_orden(char orden) {
         case 'B': navegacion_iniciar_rebote(); break;
         case 'Z': navegacion_iniciar_zigzag(); break;
         case 'L': navegacion_iniciar_recta(PA01_DISTANCIA_MM); break;
-        case 'D': navegacion_detener(); break;
+        case 'D': pausar(); break;
+        case 'C': navegacion_continuar(); break;
         case 'R': navegacion_restablecer(); break;
         case 'V': succion_permitir(true); break;
         case 'A': succion_permitir(false); break;
         default: break;
     }
+}
+
+void navegacion_fijar_velocidad(float rpm) {
+    const float max_rpm = usar_tof ? VEL_AVANCE_MAX_TOF_RPM : VEL_AVANCE_MAX_RPM;
+    vel_avance_rpm = limitar(rpm, VEL_AVANCE_MIN_RPM, max_rpm);
+    printf("Velocidad de avance: %.0f RPM\n", vel_avance_rpm);
+}
+
+float navegacion_velocidad(void) {
+    return vel_avance_rpm;
 }
 
 void navegacion_detener(void) {
@@ -679,6 +721,8 @@ void navegacion_restablecer(void) {
     imu_limpiar_vuelco();
     traccion_limpiar_atasco();
     rutina = RUTINA_NINGUNA;
+    rutina_pausada = RUTINA_NINGUNA;
+    est.pausada = false;
     tiempo_operacion_ms = 0u;
     est.tiempo_operacion_s = 0u;
     est.alerta = ALERTA_NINGUNA;

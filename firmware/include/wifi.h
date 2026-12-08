@@ -3,6 +3,7 @@
 #define WIFI_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "navegacion.h"
 
 /* Inicia la UART con la ESP32 (TX con DMA, RX por sondeo). */
@@ -13,6 +14,19 @@ void wifi_atender(void);
 
 /* Funcion que ejecuta cada orden de una letra que llega de la ESP32. */
 void wifi_registrar_orden(void (*al_recibir)(char orden));
+
+/* Funcion que recibe la velocidad de la orden M ("M120" + fin de linea = 120 RPM). */
+void wifi_registrar_velocidad(void (*al_recibir)(float rpm));
+
+/* Lecturas de sensores para revisar el carro desde el visor y el celular. */
+typedef struct {
+    uint8_t  borde;          /* 1 vacio izquierda, 2 derecha, 3 ambos */
+    uint8_t  choque;         /* 1 parachoques izquierdo, 2 derecho, 3 ambos */
+    float    inclinacion;    /* mayor de |roll| y |pitch| en grados */
+    uint32_t imu_fallos;     /* lecturas del IMU abortadas desde el arranque */
+} wifi_sensores_t;
+
+void wifi_actualizar_sensores(const wifi_sensores_t *s);
 
 /* Actualiza los datos que se mandan a la ESP32. */
 void wifi_actualizar_estado(const navegacion_estado_t *e);

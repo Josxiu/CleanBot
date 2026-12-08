@@ -53,6 +53,8 @@ header { display:flex; align-items:center; justify-content:space-between; margin
 .principal.detener { background:var(--tarjeta); color:var(--rojo); border:1.5px solid var(--rojo); }
 .principal.continuar { background:var(--rojo); }
 .principal:disabled { opacity:.45; cursor:default; }
+.enlace { display:block; margin:10px auto 0; border:0; background:none; color:var(--suave); font-size:14px;
+          text-decoration:underline; cursor:pointer; }
 #nota { min-height:18px; margin:8px 2px 0; font-size:13px; color:var(--suave); text-align:center; }
 
 /* Cifras */
@@ -60,6 +62,22 @@ header { display:flex; align-items:center; justify-content:space-between; margin
 .cifra { background:var(--tarjeta); border:1px solid var(--linea); border-radius:16px; padding:12px; box-shadow:var(--sombra); }
 .cifra b { display:block; font-size:20px; letter-spacing:-.3px; }
 .cifra span { font-size:12px; color:var(--suave); }
+
+/* Ajustes: velocidad y ventilador */
+.fila { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.fila + .fila { margin-top:14px; padding-top:14px; border-top:1px solid var(--linea); }
+.fila > span { font-weight:600; }
+.fila small { display:block; font-weight:400; font-size:12px; color:var(--suave); }
+.niveles { display:flex; background:var(--fondo); border:1px solid var(--linea); border-radius:12px; padding:3px; }
+.niveles button { border:0; background:none; padding:8px 12px; border-radius:9px; font-size:14px; font-weight:600;
+                  color:var(--suave); cursor:pointer; }
+.niveles button.activo { background:var(--tarjeta); color:var(--azul); box-shadow:var(--sombra); }
+.interruptor { position:relative; width:50px; height:30px; border-radius:99px; border:0; background:var(--linea);
+               cursor:pointer; transition:background .2s; flex:none; }
+.interruptor::after { content:""; position:absolute; top:3px; left:3px; width:24px; height:24px; border-radius:50%;
+                      background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:left .2s; }
+.interruptor.on { background:var(--verde); }
+.interruptor.on::after { left:23px; }
 
 /* Mapa */
 .mapa-cab { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:10px; }
@@ -99,6 +117,7 @@ details[open] summary::after { content:"\2212"; }
       <div><h1 id="titulo">Conectando...</h1><p id="mensaje">Buscando al robot en la red</p></div>
     </div>
     <button class="principal" id="principal" disabled>Limpiar</button>
+    <button class="enlace" id="de-nuevo" hidden>Empezar de nuevo</button>
     <div id="nota"></div>
   </section>
 
@@ -109,6 +128,19 @@ details[open] summary::after { content:"\2212"; }
   </section>
 
   <section class="tarjeta" style="margin-top:14px">
+    <div class="fila">
+      <span>Velocidad<small id="a-vel">-</small></span>
+      <div class="niveles" id="niveles">
+        <button data-v="40">Suave</button><button data-v="60">Normal</button><button data-v="100">Rápido</button>
+      </div>
+    </div>
+    <div class="fila">
+      <span>Ventilador<small id="a-succion">-</small></span>
+      <button class="interruptor" id="b-succion" aria-label="Ventilador"></button>
+    </div>
+  </section>
+
+  <section class="tarjeta">
     <div class="mapa-cab"><h2>Mapa de limpieza</h2><span id="escala"></span></div>
     <canvas id="mapa"></canvas>
     <div class="leyenda">
@@ -129,6 +161,9 @@ details[open] summary::after { content:"\2212"; }
         <div><span>Ruedas A / B</span><b id="d-rpm">-</b></div>
         <div><span>ToF</span><b id="d-tof">-</b></div>
         <div><span>Sensores de borde</span><b id="d-borde">-</b></div>
+        <div><span>Parachoques</span><b id="d-choque">-</b></div>
+        <div><span>Inclinación</span><b id="d-incl">-</b></div>
+        <div><span>IMU</span><b id="d-imu">-</b></div>
         <div><span>Ventilador</span><b id="d-succion">-</b></div>
         <div><span>Encendido</span><b id="d-t">-</b></div>
       </div>
@@ -136,7 +171,6 @@ details[open] summary::after { content:"\2212"; }
         <button data-c="B">Rebote</button>
         <button data-c="L">Prueba línea recta</button>
         <button data-c="R">Restablecer</button>
-        <button data-c="A" id="b-succion" style="grid-column:1 / -1">Apagar ventilador</button>
       </div>
     </div>
   </details>
@@ -185,7 +219,7 @@ const BORDES = ["Piso en ambos", "Vacío a la izquierda", "Vacío a la derecha",
 
 // Recorrido actual (se reinicia con cada Limpiar o si la Pico se reinicia)
 let puntos = [], celdas = new Set(), tiempoMs = 0, distMm = 0, tPrevio = null, seqPrevio = -1;
-let ultimo = null, vista = null;
+let ultimo = null, vista = null, imuPrevio = null;
 
 function reiniciarRecorrido() {
   puntos = []; celdas = new Set(); tiempoMs = 0; distMm = 0; vista = null;
@@ -275,7 +309,9 @@ function pintarEstado(e) {
   b.disabled = e.modo === "CALIBRANDO";
   if (falla)                         { b.textContent = "Continuar"; b.className = "principal continuar"; b.dataset.c = "R"; }
   else if (ACTIVOS.includes(e.modo)) { b.textContent = "Detener";   b.className = "principal detener";   b.dataset.c = "D"; }
+  else if (e.pausa)                  { b.textContent = "Continuar"; b.className = "principal";           b.dataset.c = "C"; }
   else                               { b.textContent = "Limpiar";   b.className = "principal";           b.dataset.c = "Z"; }
+  $("de-nuevo").hidden = !(e.pausa && !falla && !ACTIVOS.includes(e.modo));
 }
 
 async function actualizar() {
@@ -316,11 +352,29 @@ async function actualizar() {
   $("d-tof").textContent = e.tof_mm !== undefined ? e.tof_mm + " mm · " + e.tof : "-";
   $("d-borde").textContent = e.borde !== undefined ? BORDES[e.borde & 3] : "-";
   $("d-t").textContent = formatoTiempo(e.t);
+  if (e.choque !== undefined) {
+    $("d-choque").textContent = ["Libres", "Tocado izquierdo", "Tocado derecho", "Ambos tocados"][e.choque & 3];
+    $("d-incl").textContent = e.incl.toFixed(1) + "°";
+    // Fallas del IMU que suben en los ultimos 2 s = el bus I2C esta fallando
+    const ahora = Date.now();
+    if (imuPrevio === null || e.imu_fallos < imuPrevio.n) imuPrevio = { n: e.imu_fallos, t: 0 };
+    if (e.imu_fallos > imuPrevio.n) imuPrevio = { n: e.imu_fallos, t: ahora };
+    $("d-imu").textContent = ahora - imuPrevio.t < 2000 ? "Fallando" : "Bien";
+  }
   if (e.succion !== undefined) {
     // Encendido / esperando a que ande / apagado por orden
     $("d-succion").textContent = e.succion ? "Encendido" : (e.succion_permitida ? "Espera a que ande" : "Apagado");
-    $("b-succion").textContent = e.succion_permitida ? "Apagar ventilador" : "Permitir ventilador";
-    $("b-succion").dataset.c = e.succion_permitida ? "A" : "V";
+    $("a-succion").textContent = e.succion ? "Encendido" : (e.succion_permitida ? "En espera: prende al limpiar" : "Apagado");
+    $("b-succion").classList.toggle("on", !!e.succion_permitida);
+  }
+  if (e.vel !== undefined) {
+    // Resalta el nivel mas cercano a la velocidad que reporta el robot
+    $("a-vel").textContent = Math.round(e.vel) + " RPM";
+    let cerca = null;
+    document.querySelectorAll("#niveles button").forEach(b => {
+      if (!cerca || Math.abs(b.dataset.v - e.vel) < Math.abs(cerca.dataset.v - e.vel)) cerca = b;
+    });
+    document.querySelectorAll("#niveles button").forEach(b => b.classList.toggle("activo", b === cerca));
   }
   dibujar();
 }
@@ -338,7 +392,13 @@ async function ordenar(c, texto) {
 
 $("principal").onclick = () => {
   const c = $("principal").dataset.c;
-  ordenar(c, { Z: "Empezando a limpiar", D: "Deteniendo", R: "Listo para continuar" }[c]);
+  ordenar(c, { Z: "Empezando a limpiar", D: "En pausa", C: "Continuando", R: "Listo para continuar" }[c]);
+};
+$("de-nuevo").onclick = () => ordenar("Z", "Empezando de nuevo");
+document.querySelectorAll("#niveles button").forEach(b => b.onclick = () => ordenar("M" + b.dataset.v, "Velocidad: " + b.textContent));
+$("b-succion").onclick = () => {
+  const permitir = !$("b-succion").classList.contains("on");
+  ordenar(permitir ? "V" : "A", permitir ? "Ventilador encendido" : "Ventilador apagado");
 };
 document.querySelectorAll(".extra button").forEach(b => b.onclick = () => ordenar(b.dataset.c, "Enviado: " + b.textContent));
 window.addEventListener("resize", dibujar);
