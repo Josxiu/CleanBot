@@ -43,6 +43,7 @@ add_library(cleanbot_lib STATIC
     src/evasion.c
     src/microinterruptores.c
     src/succion.c
+    src/buzzer.c
 )
 target_include_directories(cleanbot_lib PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include)
 target_link_libraries(cleanbot_lib PUBLIC
@@ -76,6 +77,7 @@ crear_programa(prueba_borde    test/prueba_borde.c)
 crear_programa(prueba_tof      test/prueba_tof.c)
 crear_programa(prueba_parachoques test/prueba_parachoques.c)
 crear_programa(prueba_gp18     test/prueba_gp18.c)
+crear_programa(prueba_succion  test/prueba_succion.c)
 crear_programa(cleanbot        apps/main.c)
 
 # printf por USB no debe bloquear el bucle (el watchdog lo reiniciaria).

@@ -7,7 +7,7 @@
 
 /* Umbrales y tiempos de vigencia del detector de obstaculos. */
 #define TOF_UMBRAL_STOP_MM          100u
-#define TOF_UMBRAL_LIBRE_MM         120u
+#define TOF_UMBRAL_LIBRE_MM         150u
 #define TOF_MUESTRAS_LIBRE          2u
 #define TOF_MAX_INVALIDAS           3u
 #define TOF_CONFIRMAR_SIN_RETORNO   3u

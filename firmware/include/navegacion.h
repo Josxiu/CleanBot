@@ -45,6 +45,7 @@ typedef struct {
     bool permiso_tof;
     bool tof_valida;
     bool tof_activo;
+    uint32_t escapes;               /* maniobras de escape del rebote (avisa al buzzer) */
     bool pausada;                  /* D detuvo una rutina que C puede retomar */
 } navegacion_estado_t;
 

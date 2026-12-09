@@ -59,10 +59,19 @@ static void comandar_recto(float rpm_base) {
     traccion_fijar_metas(rpm_base - corr, rpm_base + corr);
 }
 
-/* Velocidad de avance: la fijada (orden M), y menor si el ToF no ve pared. */
+/* Velocidad de avance: la fijada (orden M), menor si el ToF no ve pared y en la zona de frenado. */
 static float vel_avance(void) {
-    if (usar_tof && ultimo_tof.estado == TOF_SIN_RETORNO) {
+    if (!usar_tof) {
+        return vel_avance_rpm;
+    }
+    if (ultimo_tof.estado == TOF_SIN_RETORNO) {
         return fminf(vel_avance_rpm, VEL_SIN_RETORNO_RPM);
+    }
+    if (ultimo_tof.valida && (float)ultimo_tof.mm < FRENADO_INICIO_MM) {
+        /* baja en linea recta de la velocidad normal a VEL_FRENADO_MIN_RPM entre 400 y 150 mm */
+        const float f = limitar(((float)ultimo_tof.mm - FRENADO_FIN_MM) / (FRENADO_INICIO_MM - FRENADO_FIN_MM),
+                                0.0f, 1.0f);
+        return fminf(vel_avance_rpm, VEL_FRENADO_MIN_RPM + f * (vel_avance_rpm - VEL_FRENADO_MIN_RPM));
     }
     return vel_avance_rpm;
 }
@@ -219,17 +228,23 @@ static void desactivar_tof(void) {
     }
 }
 
-/* ---- Rebote: avanza sin parar y gira un angulo al azar ante un obstaculo ---- */
+/* ---- Rebote: avanza sin parar; ante un obstaculo retrocede un poco y gira al azar ---- */
 typedef enum {
     RB_AVANCE = 0,
+    RB_DUDA,        /* lectura invalida suelta: quieto esperando una lectura buena */
+    RB_RETROCESO,
     RB_GIRO,
     RB_ESPERA
 } rebote_fase_t;
 
 static rebote_fase_t rb_fase = RB_AVANCE;
 static uint32_t rb_giros_seguidos = 0u; /* giros sin haber avanzado REBOTE_REARME_MM */
-static uint32_t rb_espera_ms = 0u;      /* quieto tras el giro, esperando lecturas nuevas del ToF */
-static float    rb_avance_mm = 0.0f;
+static uint32_t rb_escapes = 0u;        /* escapes sin haber avanzado REBOTE_REARME_MM */
+static uint32_t rb_espera_ms = 0u;      /* tiempo en la fase actual (duda, retroceso o espera) */
+static float    rb_avance_mm = 0.0f;    /* avance desde el ultimo giro */
+static float    rb_retro_meta_mm = 0.0f;
+static float    rb_retro_mm = 0.0f;
+static float    rb_giro_deg = 0.0f;     /* giro pendiente tras el retroceso (+ izquierda) */
 static float    rb_sentido = 1.0f;      /* +1 izquierda, -1 derecha */
 static uint32_t rb_semilla = 12345u;
 
@@ -239,27 +254,74 @@ static float azar(void) {
     return (float)(rb_semilla >> 8) / 16777216.0f;
 }
 
-/* Primer giro: angulo y lado al azar. Si al terminar sigue bloqueado, gira un poco mas al mismo lado. */
-static void iniciar_giro_rebote(void) {
+/* Obstaculo confirmado: elige el giro (azar, reintento o escape) y retrocede antes de girar.
+ * Nunca retrocede mas de lo que avanzo desde el ultimo giro: atras no hay sensores de borde. */
+static void rebote_obstaculo(void) {
     traccion_detener();
-    if (++rb_giros_seguidos > REBOTE_MAX_GIROS) {
-        navegacion_fallo(ALERTA_EVASION);       /* encerrado: dio la vuelta y no encontro salida */
-        return;
-    }
-    float giro = REBOTE_GIRO_REINTENTO_DEG;
-    if (rb_giros_seguidos == 1u) {
-        rb_semilla ^= (uint32_t)ahora_tof;      /* el instante del choque cambia la secuencia */
+    float retro = REBOTE_RETROCESO_MM;
+    if (++rb_giros_seguidos > REBOTE_GIROS_ESCAPE) {
+        if (++rb_escapes > REBOTE_MAX_ESCAPES) {
+            navegacion_fallo(ALERTA_EVASION);   /* encerrado: los escapes no encontraron salida */
+            return;
+        }
+        rb_giros_seguidos = 0u;
+        est.escapes++;
         rb_sentido = (azar() < 0.5f) ? 1.0f : -1.0f;
-        giro = REBOTE_GIRO_MIN_DEG + azar() * (REBOTE_GIRO_MAX_DEG - REBOTE_GIRO_MIN_DEG);
+        rb_giro_deg = rb_sentido * (REBOTE_ESCAPE_GIRO_DEG + (2.0f * azar() - 1.0f) * REBOTE_ESCAPE_AZAR_DEG);
+        retro = REBOTE_ESCAPE_RETRO_MM;
+    } else if (rb_giros_seguidos == 1u) {
+        rb_semilla ^= (uint32_t)ahora_tof;      /* el instante del obstaculo cambia la secuencia */
+        rb_sentido = (azar() < 0.5f) ? 1.0f : -1.0f;
+        rb_giro_deg = rb_sentido * (REBOTE_GIRO_MIN_DEG + azar() * (REBOTE_GIRO_MAX_DEG - REBOTE_GIRO_MIN_DEG));
+    } else {
+        rb_giro_deg = rb_sentido * REBOTE_GIRO_REINTENTO_DEG;   /* sigue bloqueado: un poco mas al mismo lado */
     }
-    rumbo_meta_deg = est.yaw_deg + rb_sentido * giro;
+    rb_retro_meta_mm = fminf(retro, rb_avance_mm);
+    rb_retro_mm = 0.0f;
+    rb_espera_ms = 0u;
     rb_avance_mm = 0.0f;
-    rb_fase = RB_GIRO;
+    rumbo_meta_deg = est.yaw_deg;               /* retrocede recto */
+    rb_fase = RB_RETROCESO;
+}
+
+/* Sin permiso del ToF: obstaculo real gira; lectura invalida suelta solo espera. */
+static void rebote_sin_permiso(void) {
+    traccion_detener();
+    if (ultimo_tof.estado == TOF_OBSTACULO) {
+        rebote_obstaculo();
+    } else {
+        rb_espera_ms = 0u;
+        rb_fase = RB_DUDA;
+    }
 }
 
 /* Un paso (50 ms) del rebote. Girar en el sitio no necesita permiso del ToF; avanzar si. */
 static void ejecutar_rebote(float ds_paso) {
     switch (rb_fase) {
+        case RB_DUDA:
+            traccion_detener();
+            rb_espera_ms += CONTROL_PERIODO_MS;
+            if (ultimo_tof.permiso) {
+                rb_fase = RB_AVANCE;
+            } else if (ultimo_tof.estado == TOF_OBSTACULO || rb_espera_ms >= REBOTE_DUDA_MS) {
+                rebote_obstaculo();             /* obstaculo real o lecturas malas seguidas */
+            }
+            break;
+
+        case RB_RETROCESO:
+            rb_espera_ms += CONTROL_PERIODO_MS;
+            if (ds_paso < 0.0f) {
+                rb_retro_mm -= ds_paso;
+            }
+            if (rb_retro_mm >= rb_retro_meta_mm || rb_espera_ms >= REBOTE_RETRO_MAX_MS) {
+                traccion_detener();
+                rumbo_meta_deg = est.yaw_deg + rb_giro_deg;
+                rb_fase = RB_GIRO;
+            } else {
+                comandar_recto(-VEL_RETROCESO_RPM);
+            }
+            break;
+
         case RB_GIRO:
             if (comandar_giro()) {
                 rb_fase = RB_ESPERA;
@@ -274,19 +336,20 @@ static void ejecutar_rebote(float ds_paso) {
                 if (!usar_tof || ultimo_tof.permiso) {
                     rb_fase = RB_AVANCE;
                 } else {
-                    iniciar_giro_rebote();
+                    rebote_sin_permiso();
                 }
             }
             break;
 
         case RB_AVANCE:
             if (usar_tof && !ultimo_tof.permiso) {
-                traccion_detener();             /* la supervision del ToF programa el giro */
+                rebote_sin_permiso();
                 break;
             }
             rb_avance_mm += fmaxf(ds_paso, 0.0f);
             if (rb_avance_mm >= REBOTE_REARME_MM) {
-                rb_giros_seguidos = 0u;         /* ya salio: el proximo choque es un giro nuevo */
+                rb_giros_seguidos = 0u;         /* ya salio: el proximo obstaculo es un giro nuevo */
+                rb_escapes = 0u;
             }
             comandar_recto(vel_avance());
             break;
@@ -325,7 +388,7 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
     }
     if (rutina == RUTINA_REBOTE) {
         if (est.modo == MODO_LIMPIEZA && rb_fase == RB_AVANCE && !t->permiso) {
-            iniciar_giro_rebote();              /* frena ya, sin esperar el paso de 50 ms */
+            rebote_sin_permiso();               /* frena ya, sin esperar el paso de 50 ms */
         }
         return;
     }
@@ -413,6 +476,7 @@ static void iniciar_retirada(bool choque, unsigned lado) {
     bd_lado = lado;
     ev.fase = EV_INACTIVA;                      /* el vacio o el choque mandan sobre la evasion del ToF */
     rb_fase = RB_AVANCE;                        /* en rebote, tras el giro sigue avanzando */
+    rb_avance_mm = 0.0f;                        /* lo ya avanzado se gasto en esta retirada */
     est.fase_evasion = EV_INACTIVA;
     rumbo_meta_deg = est.yaw_deg;               /* retrocede en linea recta, sin girar */
     est.modo = choque ? MODO_CHOQUE : MODO_BORDE;
@@ -649,6 +713,7 @@ void navegacion_iniciar_rebote(void) {
     est.pausada = false;
     rb_fase = RB_AVANCE;
     rb_giros_seguidos = 0u;
+    rb_escapes = 0u;
     rb_avance_mm = 0.0f;
     rumbo_meta_deg = 0.0f;
     est.modo = MODO_LIMPIEZA;

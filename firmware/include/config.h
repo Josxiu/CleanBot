@@ -93,10 +93,10 @@
 /* --- Navegacion, filtro de Kalman 1D (RF-01) y deposito por tiempo (Simp. #6) --- */
 #define KALMAN_Q_DEG2           0.05f   /* varianza de proceso del giroscopio Z */
 #define KALMAN_R_DEG2           4.0f    /* varianza de medicion del giro por encoders */
-#define VEL_LIMPIEZA_RPM        100.0f  /* avance inicial sin ToF; se cambia con la orden M */
+#define VEL_LIMPIEZA_RPM        65.0f   /* avance normal (~14 cm/s); se cambia con la orden M */
 #define VEL_AVANCE_MIN_RPM      30.0f   /* limites de la orden remota M (velocidad de avance) */
 #define VEL_AVANCE_MAX_RPM      150.0f
-#define VEL_AVANCE_MAX_TOF_RPM  60.0f   /* tope con ToF activo hasta medir la distancia de frenado */
+#define VEL_AVANCE_MAX_TOF_RPM  70.0f   /* tope con ToF activo: la zona de frenado baja la velocidad */
 #define VEL_GIRO_RPM            60.0f
 #define K_RUMBO                 0.0f    /* correccion de rumbo apagada: ambas ruedas a la misma meta (antes 1.5) */
 #define CORR_RUMBO_MAX          25.0f
@@ -107,7 +107,7 @@
 #define PA01_DISTANCIA_MM       2000.0f /* recorrido recto de 2 m para PA-01 (RF-01) */
 #define CARRIL_LARGO_MM         1400.0f
 #define CARRIL_PASO_MM          200.0f
-#define DEPOSITO_TIEMPO_MAX_S   300u    /* tiempo de operacion para aviso de deposito lleno */
+#define DEPOSITO_TIEMPO_MAX_S   900u    /* 15 min de operacion para aviso de deposito lleno (pruebas) */
 
 /* Comportamiento automatico al terminar la calibracion de la IMU. */
 #define ARRANQUE_REPOSO         0
@@ -124,8 +124,11 @@
 #define TOF_BUS_HZ              400000u
 
 /* --- Evasion con ToF: cambio de carril reactivo (valores iniciales, ajustar en el chasis) --- */
-#define VEL_TOF_AVANCE_RPM      40.0f   /* avance con ToF activo; subir tras medir la parada */
-#define VEL_SIN_RETORNO_RPM     25.0f   /* sin pared a la vista (8190): avance reducido */
+#define VEL_TOF_AVANCE_RPM      65.0f   /* avance con ToF activo, lejos de obstaculos */
+#define VEL_SIN_RETORNO_RPM     35.0f   /* sin pared a la vista (8190): avance reducido */
+#define VEL_FRENADO_MIN_RPM     30.0f   /* velocidad al final de la zona de frenado */
+#define FRENADO_INICIO_MM       400.0f  /* desde aqui baja la velocidad en linea recta ... */
+#define FRENADO_FIN_MM          150.0f  /* ... hasta VEL_FRENADO_MIN_RPM; a 100 mm para (obstaculo.h) */
 #define VEL_EVASION_PASO_RPM    30.0f
 #define VEL_EVASION_GIRO_RPM    30.0f
 #define VEL_EVASION_FINO_RPM    18.0f   /* ultimos 15 grados del giro */
@@ -141,7 +144,14 @@
 #define REBOTE_GIRO_MIN_DEG     90.0f   /* primer giro: entre 90 y 180 grados, lado al azar */
 #define REBOTE_GIRO_MAX_DEG     180.0f
 #define REBOTE_GIRO_REINTENTO_DEG 60.0f /* si sigue bloqueado, gira 60 grados mas al mismo lado */
-#define REBOTE_MAX_GIROS        6u      /* giros seguidos sin avanzar antes de pasar a seguridad */
+#define REBOTE_GIROS_ESCAPE     4u      /* giros seguidos sin avanzar: maniobra de escape */
+#define REBOTE_MAX_ESCAPES      3u      /* escapes seguidos sin avanzar: seguridad (encerrado) */
+#define REBOTE_ESCAPE_GIRO_DEG  180.0f  /* escape: media vuelta +- REBOTE_ESCAPE_AZAR_DEG */
+#define REBOTE_ESCAPE_AZAR_DEG  30.0f
+#define REBOTE_RETROCESO_MM     50.0f   /* retroceso antes de girar ante un obstaculo del ToF */
+#define REBOTE_ESCAPE_RETRO_MM  150.0f  /* retroceso del escape */
+#define REBOTE_RETRO_MAX_MS     3000u   /* si no logra retroceder en este tiempo, gira igual */
+#define REBOTE_DUDA_MS          300u    /* lectura invalida suelta: espera antes de tratarla como obstaculo */
 #define REBOTE_ASENTAR_MS       200u    /* quieto tras girar para que el ToF mida de nuevo */
 #define REBOTE_REARME_MM        100.0f  /* avance que reinicia la cuenta de giros seguidos */
 
@@ -177,8 +187,13 @@
 #define SUCCION_CICLO_UTIL      50u     /* 0,50 x 7,4 V = 3,7 V promedio */
 #define SUCCION_RETARDO_MS      3000u   /* prende 3 s despues de empezar a andar */
 
+/* --- Buzzer de alarmas (RNF-03): activo con 2N2222, o modulo con transistor --- */
+#define GP_BUZZER               19u     /* pin fisico 25 */
+#define BUZZER_PASIVO           0       /* 1 = buzzer pasivo por PWM (usar GP20: GP19 comparte PWM con GP18) */
+#define BUZZER_HZ               2700u   /* tono del buzzer pasivo */
+
 /* --- Pines reservados para modulos de companeros (integracion futura) ---
- * Boton START/STOP, LED, buz: definir GP_BOTON, GP_LED, GP_BUZZER
+ * Boton START/STOP, LED: definir GP_BOTON, GP_LED
  */
 
 #endif /* CONFIG_H */

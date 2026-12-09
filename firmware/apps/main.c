@@ -7,6 +7,7 @@
 #include "hardware/watchdog.h"
 
 #include "borde.h"
+#include "buzzer.h"
 #include "config.h"
 #include "imu.h"
 #include "microinterruptores.h"
@@ -110,6 +111,7 @@ static void paso_control(void) {
     navegacion_atender();
     navegacion_obtener_estado(&est);
     succion_atender(navegacion_andando(est.modo));  /* apagada en reposo, seguridad y deposito lleno */
+    buzzer_atender(&est);           /* pitidos de arranque y alarmas */
     wifi_actualizar_estado(&est);
     informar_sensores();
 }
@@ -140,7 +142,8 @@ static void iniciar(void) {
         navegacion_inhibir_arranque();  /* queda quieto tras reinicio por watchdog */
     }
     succion_iniciar();
-    /* Integracion futura: iniciar boton/LED/buzzer. */
+    buzzer_iniciar();
+    /* Integracion futura: iniciar boton START/STOP y LED. */
 
     sleep_ms(500);
     while (!imu_iniciar()) {
