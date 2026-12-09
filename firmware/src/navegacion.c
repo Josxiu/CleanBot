@@ -55,6 +55,7 @@ static uint32_t imu_pasos_sana = 0u;        /* pasos seguidos con IMU sana mient
 static bool     imu_sin_datos = false;      /* enclavado: ignora B, Z, L y C hasta que vuelva */
 static bool     pausa_por_imu = false;      /* falta pausar al terminar la maniobra en curso */
 static uint32_t pausa_espera_ms = 0u;       /* tiempo esperando el fin de esa maniobra */
+static bool     imu_sana_previa = false;    /* el paso anterior tuvo IMU sana */
 
 static float limitar(float x, float min_v, float max_v) {
     if (x < min_v) {
@@ -111,7 +112,7 @@ static void reiniciar_giro(void) {
 }
 
 /* Unico control de giro (rebote, borde, choque, zigzag y evasion), con zona lenta al final.
- * d_yaw_vigilancia es del giroscopio si la IMU esta sana; si no, de los encoders. */
+ * d_yaw_vigilancia es del giroscopio si su giro es valido; si no, de los encoders. */
 static giro_resultado_t comandar_giro(float d_yaw_vigilancia) {
     const float error_deg = rumbo_meta_deg - est.yaw_deg;
     const float error_abs = fabsf(error_deg);
@@ -148,8 +149,8 @@ static giro_resultado_t comandar_giro(float d_yaw_vigilancia) {
 }
 
 /* Filtro de Kalman 1D en grados (prediccion: giroscopio Z; actualizacion: encoders).
- * Sin IMU sana el paso usa solo los encoders; con patinaje, solo el giroscopio. */
-static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg, bool imu_sana) {
+ * Sin giro valido del giroscopio el paso usa solo los encoders; con patinaje, solo el giroscopio. */
+static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg, bool giro_imu_valido) {
     /* Prediccion con el incremento del giroscopio Z */
     const float yaw_pred = est.yaw_deg + d_yaw_imu_deg;
     const float p_pred = est.kalman_p + KALMAN_Q_DEG2;
@@ -158,7 +159,7 @@ static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg
     const float d_yaw_enc_deg = ((ds_b - ds_a) / ANCHO_MM) * GRADOS_POR_RAD;
     const float z_yaw = yaw_anterior + d_yaw_enc_deg;
 
-    if (!imu_sana) {
+    if (!giro_imu_valido) {
         est.yaw_deg = z_yaw;                    /* giroscopio incompleto este paso: giro de los encoders */
         est.kalman_p = p_pred;
     } else if (fabsf(d_yaw_enc_deg - d_yaw_imu_deg) > PATINAJE_DEG) {
@@ -1121,6 +1122,9 @@ void navegacion_atender(void) {
     traccion_obtener_estado(&tr);
     uint32_t frescas = 0u;
     const float d_yaw_imu = imu_tomar_delta_yaw(&frescas);
+    const bool imu_sana = frescas >= IMU_MUESTRAS_MIN_PASO;   /* la salud sale solo de este conteo */
+    const bool giro_imu_valido = imu_sana && imu_sana_previa; /* el giroscopio solo cuenta si el paso anterior tambien fue sano */
+    imu_sana_previa = imu_sana;
 
     if (est.modo == MODO_SEGURIDAD || est.modo == MODO_DEPOSITO_LLENO) {
         traccion_detener();
@@ -1165,9 +1169,8 @@ void navegacion_atender(void) {
     }
 
     const float yaw_previo = est.yaw_deg;
-    const bool imu_sana = frescas >= IMU_MUESTRAS_MIN_PASO;   /* la salud sale solo de este conteo */
-    actualizar_kalman_y_pose(tr.ds_a, tr.ds_b, d_yaw_imu, imu_sana);
-    const float d_yaw_giro = imu_sana ? d_yaw_imu : (est.yaw_deg - yaw_previo);
+    actualizar_kalman_y_pose(tr.ds_a, tr.ds_b, d_yaw_imu, giro_imu_valido);
+    const float d_yaw_giro = giro_imu_valido ? d_yaw_imu : (est.yaw_deg - yaw_previo);
     vigilar_imu(imu_sana);
 
     if (est.modo != MODO_LIMPIEZA && est.modo != MODO_EVASION && est.modo != MODO_ESPERA_TOF &&
