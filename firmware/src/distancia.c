@@ -293,7 +293,8 @@ distancia_evento_t distancia_atender_i2c(distancia_t *d, muestra_t *m) {
         m->mm = (uint16_t)((datos[10] << 8) | datos[11]);
         m->estado_bruto = (datos[0] >> 3) & 0x0Fu;
         m->espera_us = (uint32_t)(time_us_64() - t_inicio_us);
-        m->candidata = (m->estado_bruto == 11u) && (m->mm > 0u) && (m->mm <= 2000u);
+        /* Estado 11 con mm > 2000 (hasta 8189) es libre lejano; 0 y 8190/8191 son invalidos. */
+        m->candidata = (m->estado_bruto == 11u) && (m->mm > 0u) && (m->mm < 8190u);
 
         /* Fase 2: escribir {0x0B, 0x01} para liberar GPIO1 (GP8) sin bloquear. */
         fase_i2c = I2C_FASE_LIMPIANDO;

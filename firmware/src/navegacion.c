@@ -35,6 +35,13 @@ static int   zz_sentido_giro = 1;       /* +1 izquierda, -1 derecha */
 static bool  arranque_inhibido = false; /* true tras reinicio por watchdog */
 static float vel_avance_rpm = VEL_LIMPIEZA_RPM; /* avance en carriles, ajustable con la orden M */
 
+/* Salud de la IMU por paso: 1 s sin datos andando pausa al terminar la maniobra en curso. */
+static uint32_t imu_pasos_sin_datos = 0u;   /* pasos seguidos sin IMU sana, andando */
+static uint32_t imu_pasos_sana = 0u;        /* pasos seguidos con IMU sana mientras dura la alerta */
+static bool     imu_sin_datos = false;      /* enclavado: ignora B, Z, L y C hasta que vuelva */
+static bool     pausa_por_imu = false;      /* falta pausar al terminar la maniobra en curso */
+static uint32_t pausa_espera_ms = 0u;       /* tiempo esperando el fin de esa maniobra */
+
 static float limitar(float x, float min_v, float max_v) {
     if (x < min_v) {
         return min_v;
@@ -242,15 +249,19 @@ static void atender_evasion(float ds, bool paso_control, float d_yaw_giro) {
 static void desactivar_tof(void) {
     usar_tof = false;
     est.tof_activo = false;
-    est.alerta = ALERTA_TOF;
+    if (!imu_sin_datos && est.modo != MODO_SEGURIDAD && est.modo != MODO_DEPOSITO_LLENO) {
+        est.alerta = ALERTA_TOF;
+    }
     if (est.modo == MODO_EVASION || est.modo == MODO_ESPERA_TOF) {
         traccion_detener();
         reiniciar_giro();
         ev.fase = EV_INACTIVA;
         est.fase_evasion = EV_INACTIVA;
-        zz_fase = ZZ_CARRIL;
-        tramo_recorrido_mm = 0.0f;
-        rumbo_meta_deg = est.yaw_deg;
+        if (rutina == RUTINA_ZIGZAG) {
+            zz_fase = ZZ_CARRIL;
+            tramo_recorrido_mm = 0.0f;
+            rumbo_meta_deg = est.yaw_deg;
+        }
         est.modo = MODO_LIMPIEZA;
     }
 }
@@ -395,6 +406,15 @@ static void ejecutar_rebote(float ds_paso, float d_yaw_giro) {
     }
 }
 
+/* Resuelve la espera del ToF tratando la falta de permiso como obstaculo, sin apagar el ToF. */
+static void espera_tof_como_obstaculo(void) {
+    if (rutina == RUTINA_ZIGZAG) {
+        comenzar_evasion();
+    } else {
+        navegacion_detener();                   /* recta u otra rutina: detener sin apagar el ToF */
+    }
+}
+
 void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
     if (!usar_tof || !t) {
         return;
@@ -425,6 +445,21 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
         traccion_detener();
         return;
     }
+    if (est.modo == MODO_ESPERA_TOF) {
+        traccion_detener();
+        if (inicio_espera == 0u) {
+            inicio_espera = ahora_us;
+        }
+        if (t->permiso) {
+            est.modo = MODO_LIMPIEZA;
+        } else if (ahora_us - inicio_espera >= TOF_ESPERA_MAX_US) {
+            espera_tof_como_obstaculo();
+        } else if (rutina != RUTINA_RECTA
+                   && t->estado == TOF_OBSTACULO && t->valida && t->edad_ms < 100u) {
+            espera_tof_como_obstaculo();
+        }
+        return;
+    }
     if (rutina == RUTINA_REBOTE) {
         if (est.modo == MODO_LIMPIEZA && rb_fase == RB_AVANCE && !t->permiso) {
             rebote_sin_permiso();               /* frena ya, sin esperar el paso de 50 ms */
@@ -435,24 +470,19 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
         atender_evasion(0.0f, false, 0.0f);
         return;
     }
-    if (est.modo == MODO_ESPERA_TOF) {
-        traccion_detener();
-        if (ahora_us - inicio_espera >= TOF_ESPERA_MAX_US) {
-            desactivar_tof();
-        } else if (t->estado == TOF_OBSTACULO && t->valida && t->edad_ms < 100u) {
-            comenzar_evasion();
-        } else if (t->permiso) {
-            est.modo = MODO_LIMPIEZA;
-        }
-        return;
-    }
     if (est.modo != MODO_LIMPIEZA || t->permiso) {
         return;
     }
     traccion_detener();
     if (rutina == RUTINA_RECTA) {
-        /* Recta de aceptación: detener, no evadir. Requiere nueva orden. */
-        navegacion_detener();
+        if (t->estado == TOF_OBSTACULO && t->valida && t->edad_ms < 100u) {
+            /* Recta de aceptacion: ante obstaculo real detiene, no evade. */
+            navegacion_detener();
+        } else {
+            reiniciar_giro();
+            est.modo = MODO_ESPERA_TOF;
+            inicio_espera = ahora_us;
+        }
         return;
     }
     if (rutina != RUTINA_ZIGZAG) {
@@ -722,8 +752,21 @@ void navegacion_reiniciar_pose(void) {
     (void)imu_tomar_delta_yaw(NULL);
 }
 
+/* Arranca la rutina en limpieza si el ToF da permiso, o en espera si falta permiso temporal. */
+static void entrar_modo_rutina(void) {
+    if (usar_tof && ultimo_tof.estado == TOF_FALLO) {
+        desactivar_tof();
+    }
+    if (usar_tof && !ultimo_tof.permiso && rutina != RUTINA_REBOTE) {
+        est.modo = MODO_ESPERA_TOF;
+        inicio_espera = 0u;
+    } else {
+        est.modo = MODO_LIMPIEZA;
+    }
+}
+
 void navegacion_iniciar_recta(float distancia_mm) {
-    if (est.modo != MODO_REPOSO || (usar_tof && !ultimo_tof.permiso)) {
+    if (est.modo != MODO_REPOSO || imu_sin_datos) {
         return;
     }
     navegacion_reiniciar_pose();
@@ -735,11 +778,11 @@ void navegacion_iniciar_recta(float distancia_mm) {
     tramo_meta_mm = distancia_mm;
     tramo_recorrido_mm = 0.0f;
     rumbo_meta_deg = 0.0f;
-    est.modo = MODO_LIMPIEZA;
+    entrar_modo_rutina();
 }
 
 void navegacion_iniciar_zigzag(void) {
-    if (est.modo != MODO_REPOSO || (usar_tof && !ultimo_tof.permiso)) {
+    if (est.modo != MODO_REPOSO || imu_sin_datos) {
         return;
     }
     navegacion_reiniciar_pose();
@@ -754,7 +797,7 @@ void navegacion_iniciar_zigzag(void) {
     zz_sentido_giro = 1;
     tramo_recorrido_mm = 0.0f;
     rumbo_meta_deg = 0.0f;
-    est.modo = MODO_LIMPIEZA;
+    entrar_modo_rutina();
 }
 
 void navegacion_inhibir_arranque(void) {
@@ -762,7 +805,7 @@ void navegacion_inhibir_arranque(void) {
 }
 
 void navegacion_iniciar_rebote(void) {
-    if (est.modo != MODO_REPOSO) {
+    if (est.modo != MODO_REPOSO || imu_sin_datos) {
         return;                                 /* si arranca bloqueado, el primer paso es girar */
     }
     navegacion_reiniciar_pose();
@@ -776,7 +819,7 @@ void navegacion_iniciar_rebote(void) {
     rb_escapes = 0u;
     rb_avance_mm = 0.0f;
     rumbo_meta_deg = 0.0f;
-    est.modo = MODO_LIMPIEZA;
+    entrar_modo_rutina();
 }
 
 /* Orden D: detiene y guarda la rutina en curso para que C la retome. */
@@ -788,13 +831,6 @@ static void pausar(void) {
         est.pausada = true;
     }
 }
-
-/* Salud de la IMU por paso: 1 s sin datos andando pausa al terminar la maniobra en curso. */
-static uint32_t imu_pasos_sin_datos = 0u;   /* pasos seguidos sin IMU sana, andando */
-static uint32_t imu_pasos_sana = 0u;        /* pasos seguidos con IMU sana mientras dura la alerta */
-static bool     imu_sin_datos = false;      /* enclavado: ignora B, Z, L y C hasta que vuelva */
-static bool     pausa_por_imu = false;      /* falta pausar al terminar la maniobra en curso */
-static uint32_t pausa_espera_ms = 0u;       /* tiempo esperando el fin de esa maniobra */
 
 /* Giro o retroceso en curso que se deja terminar con los encoders si falta la IMU. */
 static bool en_maniobra(void) {
@@ -847,8 +883,7 @@ static void vigilar_imu(bool sana) {
 }
 
 void navegacion_continuar(void) {
-    const bool sin_permiso = usar_tof && !ultimo_tof.permiso && rutina_pausada != RUTINA_REBOTE;
-    if (est.modo != MODO_REPOSO || rutina_pausada == RUTINA_NINGUNA || sin_permiso) {
+    if (est.modo != MODO_REPOSO || rutina_pausada == RUTINA_NINGUNA || imu_sin_datos) {
         return;
     }
     reiniciar_borde();
@@ -856,7 +891,7 @@ void navegacion_continuar(void) {
     rutina = rutina_pausada;            /* fase, tramo y rumbo meta siguen como los dejo D */
     rutina_pausada = RUTINA_NINGUNA;
     est.pausada = false;
-    est.modo = MODO_LIMPIEZA;
+    entrar_modo_rutina();
 }
 
 void navegacion_ejecutar_orden(char orden) {

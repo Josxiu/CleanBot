@@ -118,6 +118,7 @@ void obstaculo_actualizar_sin_retorno(obstaculo_t *o, uint64_t ahora) {
         return;
     }
     o->ultima_muestra_us = ahora;
+    o->invalidas_seguidas = 0u;
     o->libres = 0u;
     limpiar_filtro(o);
     if (o->sin_retorno_seguidas < TOF_CONFIRMAR_SIN_RETORNO) {
@@ -127,7 +128,6 @@ void obstaculo_actualizar_sin_retorno(obstaculo_t *o, uint64_t ahora) {
         o->estado = TOF_SIN_RETORNO;
         o->ultima_valida_us = ahora;
         o->hay_valida = true;
-        o->invalidas_seguidas = 0u;
     }
 }
 
