@@ -38,6 +38,13 @@
 #define DHCP_DOES_ARP_CHECK         0
 #define LWIP_DHCP_DOES_ACD_CHECK    0
 
+/* mDNS: la pagina tambien responde en http://cleanbot.local/ */
+#define LWIP_IGMP                   1
+#define LWIP_MDNS_RESPONDER         1
+#define LWIP_NUM_NETIF_CLIENT_DATA  1
+#define MDNS_MAX_SERVICES           1
+#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 4)
+
 #define LWIP_STATS                  0
 #define LWIP_DEBUG                  0
 

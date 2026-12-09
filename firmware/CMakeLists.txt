@@ -58,6 +58,7 @@ target_include_directories(cleanbot_lib PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gene
 target_link_libraries(cleanbot_lib PUBLIC
     pico_stdlib
     pico_cyw43_arch_lwip_poll
+    pico_lwip_mdns
     hardware_i2c
     hardware_gpio
     hardware_irq

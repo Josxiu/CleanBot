@@ -57,7 +57,7 @@ Antes de compilar, copiar `include/wifi_secrets_ejemplo.h` como `include/wifi_se
 
 ## Uso
 
-Al encender, la Pico calibra el giroscopio (el carro debe estar quieto unos segundos) y queda en reposo. Las órdenes llegan desde el visor del PC (`herramientas/trayectoria_udp.py`) o desde la página del celular que sirve la Pico (`http://<IP de la Pico>/`; la IP sale por USB al conectar):
+Al encender, la Pico calibra el giroscopio (el carro debe estar quieto unos segundos) y queda en reposo. Las órdenes llegan desde el visor del PC (`herramientas/trayectoria_udp.py`) o desde la página del celular que sirve la Pico (`http://cleanbot.local/`, o la IP que sale por USB al conectar):
 
 | Orden | Acción |
 |---|---|

@@ -1,7 +1,7 @@
 /* Subsistema Wi-Fi nativo de la Pico W (RF-05): pico_cyw43_arch_lwip_poll sondeado con flag_wifi.
  * - UDP 5005: linea de estado cada 100 ms al PC que manda "hola" al 5006, o en difusion.
  * - UDP 5006: "hola" del visor y ordenes "orden:Z" / "orden:M80".
- * - HTTP 80: pagina del celular (GET /), estado en JSON (GET /estado) y ordenes (GET /orden?c=Z).
+ * - HTTP 80: pagina del celular en http://cleanbot.local/ o la IP (GET /), estado en JSON (GET /estado) y ordenes (GET /orden?c=Z).
  * Los callbacks de lwIP corren dentro de cyw43_arch_poll() (contexto de main, no ISR): solo
  * validan y encolan la orden; se ejecuta en wifi_atender despues del sondeo. */
 #include "wifi.h"
@@ -17,6 +17,7 @@
 #include "lwip/pbuf.h"
 #include "lwip/tcp.h"
 #include "lwip/udp.h"
+#include "lwip/apps/mdns.h"
 
 #include "pagina_html.h"   /* PAGINA_HTML[]: firmware/web/pagina.html, generado por CMake */
 
@@ -414,9 +415,19 @@ static void revisar_enlace(int nuevo) {
     }
     estado_enlace = nuevo;
     if (nuevo == CYW43_LINK_UP) {
+        static bool mdns_activo = false;
+        struct netif *n = &cyw43_state.netif[CYW43_ITF_STA];
+        if (!mdns_activo) {
+            mdns_activo = (mdns_resp_add_netif(n, WIFI_NOMBRE) == ERR_OK);
+            if (mdns_activo) {
+                mdns_resp_add_service(n, WIFI_NOMBRE, "_http", DNSSD_PROTO_TCP, HTTP_PUERTO, NULL, NULL);
+            }
+        } else {
+            mdns_resp_restart(n);   /* se reconecto: anunciar el nombre otra vez */
+        }
         cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 1);
-        printf("Wi-Fi conectado a '%s'. Pagina: http://%s/  Estado: UDP %u\n",
-               REDES[red_actual].ssid, ip4addr_ntoa(netif_ip4_addr(netif_default)),
+        printf("Wi-Fi conectado a '%s'. Pagina: http://%s.local/ o http://%s/  Estado: UDP %u\n",
+               REDES[red_actual].ssid, WIFI_NOMBRE, ip4addr_ntoa(netif_ip4_addr(netif_default)),
                (unsigned)WIFI_UDP_PUERTO);
         return;
     }
@@ -443,6 +454,7 @@ bool wifi_iniciar(void) {
     }
     cyw43_arch_enable_sta_mode();
     netif_set_hostname(&cyw43_state.netif[CYW43_ITF_STA], WIFI_NOMBRE);
+    mdns_resp_init();
     /* Sin ahorro de energia: con el, los paquetes salen con cientos de ms de retraso */
     cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);
 

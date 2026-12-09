@@ -59,7 +59,7 @@
 #define PIN_B_ENC_C2            7u      /* pin 10 */
 
 /* --- Wi-Fi nativo de la Pico W (CYW43 usa GP23, GP24, GP25 y GP29: no asignarlos) --- */
-#define WIFI_NOMBRE             "cleanbot"  /* nombre DHCP; la IP sale por USB al conectar */
+#define WIFI_NOMBRE             "cleanbot"  /* http://cleanbot.local/ (mDNS) y nombre DHCP; la IP sale por USB */
 #define WIFI_UDP_PUERTO         5005u   /* el visor escucha aqui la linea de estado */
 #define WIFI_HOLA_PUERTO        5006u   /* aqui llegan "hola" y "orden:Z" del visor */
 #define WIFI_PC_VIGENTE_MS      3000u   /* sin hola en 3 s se vuelve a la difusion */

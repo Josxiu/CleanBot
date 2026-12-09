@@ -95,6 +95,6 @@ CleanBot/
 
 1. Compilar `firmware/` y cargar `cleanbot.uf2` en la Pico (ver [firmware/README.md](firmware/README.md)).
 2. Antes de compilar, copiar `firmware/include/wifi_secrets_ejemplo.h` como `wifi_secrets.h` con las redes (de 2,4 GHz). Al conectarse, la Pico imprime por USB su IP.
-3. Con el PC en la misma red, correr `python herramientas/trayectoria_udp.py` para ver la trayectoria y guardar el CSV, o abrir `http://<IP de la Pico>/` en el celular.
+3. Con el PC en la misma red, correr `python herramientas/trayectoria_udp.py` para ver la trayectoria y guardar el CSV, o abrir `http://cleanbot.local/` en el celular (si el celular no resuelve `.local`, usar la IP que la Pico imprime por USB).
 4. Al encender, la Pico calibra la IMU (quieta unos segundos). Órdenes remotas (desde el visor o la página): **Z** zigzag, **B** rebote, **L** línea recta 2 m (PA-01), **D** pausar, **C** continuar, **R** restablecer, **V**/**A** permitir/apagar ventilador y **M\<rpm\>** velocidad de avance. Temporalmente `MODO_ARRANQUE` en `config.h` está en `ARRANQUE_REBOTE` para pruebas sin celular (para la entrega final pasa a `ARRANQUE_REPOSO`).
 
