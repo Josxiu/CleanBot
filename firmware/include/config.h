@@ -42,19 +42,20 @@
 
 /* --- Driver TB6612FNG --- */
 #define PIN_STBY                12u
-#define PIN_A_PWM               15u
-#define PIN_A_IN1               13u
-#define PIN_A_IN2               14u
-#define PIN_B_PWM               9u
-#define PIN_B_IN1               11u
-#define PIN_B_IN2               10u
+/* A = rueda izquierda, B = rueda derecha (comprobado con prueba_giro: antes estaban al reves) */
+#define PIN_A_PWM               9u
+#define PIN_A_IN1               11u
+#define PIN_A_IN2               10u
+#define PIN_B_PWM               15u
+#define PIN_B_IN1               13u
+#define PIN_B_IN2               14u
 #define MOTOR_PWM_HZ            1000u
 
 /* --- Encoders en cuadratura --- */
-#define PIN_A_ENC_C1            6u      /* pin 9 */
-#define PIN_A_ENC_C2            7u      /* pin 10 */
-#define PIN_B_ENC_C1            2u      /* pin 4 */
-#define PIN_B_ENC_C2            3u      /* pin 5 */
+#define PIN_A_ENC_C1            2u      /* pin 4 */
+#define PIN_A_ENC_C2            3u      /* pin 5 */
+#define PIN_B_ENC_C1            6u      /* pin 9 */
+#define PIN_B_ENC_C2            7u      /* pin 10 */
 
 /* --- UART hacia la ESP32-S3 (puente Wi-Fi) --- */
 #define UART_ESP                uart1
@@ -63,16 +64,16 @@
 #define UART_ESP_BAUDIOS        115200u
 
 /* Sentido de montaje de cada rueda (+1 adelante con IN1=1, -1 en espejo). */
-#define RUEDA_A_SENTIDO         (-1)
-#define RUEDA_B_SENTIDO         (+1)
+#define RUEDA_A_SENTIDO         (+1)
+#define RUEDA_B_SENTIDO         (-1)
 #define ENCODER_A_SENTIDO       (-1)
 #define ENCODER_B_SENTIDO       (-1)
-#define IMU_YAW_SENTIDO         (-1)    /* medido por el equipo: el giroscopio Z daba el giro al reves */
+#define IMU_YAW_SENTIDO         (+1)    /* signo natural: con A/B corregidas coincide con los encoders */
 
 /* --- Parametros mecanicos --- */
 #define PULSOS_POR_VUELTA       1344.0f /* medido: 50 cm empujado a mano = 5216 pulsos (antes 848, contaba 1,5x de mas) */
 #define RUEDA_DIAMETRO_MM       41.0f   /* medido con regla: algo mas de 4 cm */
-#define ANCHO_MM                190.0f
+#define ANCHO_MM                165.0f  /* entre centros de llanta: 180 mm por fuera - 15 mm de una llanta */
 #define MM_POR_PULSO            (3.14159265f * RUEDA_DIAMETRO_MM / PULSOS_POR_VUELTA)
 
 /* --- Control PI de velocidad --- */
@@ -174,8 +175,8 @@
 #define BORDE_REARME_MM         300.0f  /* avance que reinicia el conteo de evasiones seguidas */
 
 /* --- Parachoques (RF-03): 2 microinterruptores frontales, entre el pin y GND --- */
-#define GP_PARACHOQUES_IZQ      16u     /* pin fisico 21 */
-#define GP_PARACHOQUES_DER      17u     /* pin fisico 22 */
+#define GP_PARACHOQUES_IZQ      17u     /* pin fisico 22 (comprobado presionando: antes estaban al reves) */
+#define GP_PARACHOQUES_DER      16u     /* pin fisico 21 */
 #define PARACHOQUES_NIVEL_ACTIVO 0u     /* 0: normalmente abierto (pulsado = GND); 1: normalmente cerrado */
 #define PARACHOQUES_CONFIRMA_MS 20u     /* antirrebote: 4 muestras de 5 ms */
 #define PARACHOQUES_RETROCESO_MM 60.0f  /* retroceso tras el choque, para poder girar */
