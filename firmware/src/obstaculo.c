@@ -109,7 +109,7 @@ void obstaculo_actualizar(obstaculo_t *o, bool valida, uint16_t mm, uint64_t aho
 bool obstaculo_codigo_sin_retorno(uint8_t bruto, uint16_t mm) {
     return TOF_PERMITIR_SIN_RETORNO
         && (mm == 8190u || mm == 8191u)
-        && (bruto == 4u || bruto == 6u || bruto == 9u);
+        && (bruto == 4u || bruto == 6u);       /* el 9 lo daba el parachoques dentro del cono */
 }
 
 void obstaculo_actualizar_sin_retorno(obstaculo_t *o, uint64_t ahora) {
