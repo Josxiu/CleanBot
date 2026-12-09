@@ -131,7 +131,7 @@ details[open] summary::after { content:"\2212"; }
     <div class="fila">
       <span>Velocidad<small id="a-vel">-</small></span>
       <div class="niveles" id="niveles">
-        <button data-v="40">Suave</button><button data-v="60">Normal</button><button data-v="100">Rápido</button>
+        <button data-v="35">Lento</button><button data-v="45">Normal</button><button data-v="60">Rápido</button>
       </div>
     </div>
     <div class="fila">
@@ -215,7 +215,7 @@ const ALERTAS = {
   "atasco":            "Una rueda está trabada. Revisa que nada la frene.",
   "ToF fallo":         "Falla del sensor de distancia. Revisa su conexión.",
   "evasion bloqueada": "Quedó encerrado. Muévelo a un lugar despejado.",
-  "borde":             "Detectó un borde o escalón.",
+  "borde":             "Detectó un borde o quedó levantado. Ponlo en piso firme y oprime Continuar.",
   "choques repetidos": "Chocó varias veces seguidas. Despeja el camino.",
   "giro trabado":      "No logra girar. Revisa que nada lo trabe.",
   "encoder invertido": "Falla en el sensor de un motor.",
@@ -224,9 +224,11 @@ const ALERTAS = {
 };
 const BORDES = ["Piso en ambos", "Vacío a la izquierda", "Vacío a la derecha", "Vacío en ambos"];
 
-// Recorrido actual (se reinicia con cada Limpiar o si la Pico se reinicia)
+const RUTINA_DE_ORDEN = { B: "rebote", Z: "zigzag", L: "recta" };
+
+// Recorrido actual (se reinicia cuando la Pico confirma el arranque o se reinicia)
 let puntos = [], celdas = new Set(), tiempoMs = 0, distMm = 0, tPrevio = null, seqPrevio = -1;
-let ultimo = null, vista = null, imuPrevio = null;
+let ultimo = null, vista = null, imuPrevio = null, modoPrevio = null, pendienteLimpiar = null;
 
 function reiniciarRecorrido() {
   puntos = []; celdas = new Set(); tiempoMs = 0; distMm = 0; vista = null;
@@ -307,9 +309,15 @@ function pintarEstado(e) {
   const falla = DETENIDO_POR_FALLA.includes(e.modo);
   let [titulo, mensaje, tono, icono] = MODOS[e.modo] || [e.modo, "", "quieto", "robot"];
   if (e.modo === "LIMPIEZA" && RUTINAS[e.rutina]) { titulo += " · " + e.rutina; mensaje = RUTINAS[e.rutina]; }
+  else if (ACTIVOS.includes(e.modo) && RUTINAS[e.rutina]) { titulo += " · " + e.rutina; }
+  else if (e.modo === "REPOSO" && e.pausa && RUTINAS[e.rutina]) {
+    titulo = "En pausa · " + e.rutina;
+    mensaje = "Oprime Continuar para seguir donde iba.";
+  }
   if (falla && e.alerta && e.alerta !== "ninguna") mensaje = ALERTAS[e.alerta] || ("Alerta: " + e.alerta);
   else if (e.alerta && e.alerta !== "ninguna" && (ACTIVOS.includes(e.modo) || e.alerta === "IMU sin datos" || e.alerta === "recorrido terminado")) {
     if (e.modo === "REPOSO" && e.alerta === "recorrido terminado") titulo = "Recorrido terminado";
+    else if (e.modo === "REPOSO" && e.alerta === "IMU sin datos") { tono = "aviso"; icono = "aviso"; }
     mensaje = ALERTAS[e.alerta] || mensaje;
   }
   $("titulo").textContent = titulo; $("mensaje").textContent = mensaje;
@@ -336,11 +344,27 @@ async function actualizar() {
   $("punto").className = e.pico ? "punto ok" : "punto";
   $("conexion").textContent = e.pico ? "Conectado" : "Robot apagado";
   if (e.seq === undefined) return;
-  if (e.seq < seqPrevio) { reiniciarRecorrido(); tPrevio = null; }   // la Pico se reinicio
+  if (e.seq < seqPrevio) { reiniciarRecorrido(); tPrevio = null; pendienteLimpiar = null; }   // la Pico se reinicio
   seqPrevio = e.seq;
 
-  // Tiempo limpiando, recorrido y area: solo cuenta mientras trabaja
+  // Borrar el mapa solo cuando la Pico confirme que arranco la rutina nueva
   const activo = ACTIVOS.includes(e.modo);
+  if (pendienteLimpiar) {
+    const rutinaOk = !e.rutina || e.rutina === pendienteLimpiar.rutina;
+    const transicion = activo && !ACTIVOS.includes(modoPrevio) && rutinaOk;
+    const uPrev = puntos[puntos.length - 1];
+    const reinicioPose = activo && rutinaOk && uPrev && Math.hypot(e.x, e.y) < 30 && Math.hypot(uPrev[0], uPrev[1]) > 120;
+    if (transicion || reinicioPose) {
+      reiniciarRecorrido();
+      tPrevio = null;
+      pendienteLimpiar = null;
+    } else if (Date.now() - pendienteLimpiar.t > 3000) {
+      pendienteLimpiar = null;
+    }
+  }
+  modoPrevio = e.modo;
+
+  // Tiempo limpiando, recorrido y area: solo cuenta mientras trabaja
   if (activo && tPrevio !== null) tiempoMs += Math.min(Math.max(e.t - tPrevio, 0), 2000);
   tPrevio = e.t;
   const u = puntos[puntos.length - 1];
@@ -356,7 +380,8 @@ async function actualizar() {
   $("c-area").textContent = coma(celdas.size * CELDA_MM * CELDA_MM / 1e6) + " m²";
   $("c-dist").textContent = coma(distMm / 1000) + " m";
 
-  $("d-modo").textContent = e.modo; $("d-alerta").textContent = e.alerta;
+  $("d-modo").textContent = e.modo + (e.rutina && e.rutina !== "ninguna" ? " · " + e.rutina : "");
+  $("d-alerta").textContent = e.alerta;
   $("d-xy").textContent = Math.round(e.x) + ", " + Math.round(e.y) + " mm";
   $("d-yaw").textContent = e.yaw.toFixed(1) + "°";
   $("d-rpm").textContent = e.rpm_a !== undefined ? Math.round(e.rpm_a) + " / " + Math.round(e.rpm_b) + " RPM" : "-";
@@ -391,11 +416,14 @@ async function actualizar() {
 }
 
 async function ordenar(c, texto) {
+  const pend = RUTINA_DE_ORDEN[c] ? { rutina: RUTINA_DE_ORDEN[c], t: Date.now() } : null;
+  if (pend) pendienteLimpiar = pend;
+  else if ("DCR".includes(c)) pendienteLimpiar = null;
   try {
     await fetch("/orden?c=" + c, { cache: "no-store" });
     $("nota").textContent = texto;
-    if ("BZL".includes(c)) reiniciarRecorrido();        // recorrido nuevo desde el origen
   } catch (err) {
+    if (pend && pendienteLimpiar === pend) pendienteLimpiar = null;
     $("nota").textContent = "No se pudo enviar la orden. Revisa la conexión.";
   }
   setTimeout(() => { $("nota").textContent = ""; }, 3000);

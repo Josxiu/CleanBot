@@ -42,5 +42,4 @@ evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
                                  float ds, uint64_t ahora);
 /* Pasa a verificacion cuando el giro en curso llega a su objetivo. */
 void evasion_giro_terminado(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora);
-const char *evasion_nombre(evasion_fase_t f);
 #endif

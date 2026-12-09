@@ -179,20 +179,25 @@ static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg
     yaw_anterior = est.yaw_deg;
 }
 
-/* Supervisión rápida: la parada no espera el periodo de control de 50 ms. */
+static void reiniciar_borde(void);
+
+/* Supervisión rápida: detiene tracción y succión de inmediato (RF-06 < 1 s) y limpia estado. */
 void navegacion_fallo(alerta_t alerta) {
     traccion_detener();
+    succion_atender(false);
     reiniciar_giro();
+    reiniciar_borde();
     rutina = RUTINA_NINGUNA;
+    rutina_pausada = RUTINA_NINGUNA;
+    est.pausada = false;
     pausa_origen = PAUSA_NORMAL;
+    pausa_por_imu = false;
     if (est.modo != MODO_SEGURIDAD) {
         est.alerta = alerta;
     }
     est.modo = MODO_SEGURIDAD;
-    if (ev.fase != EV_INACTIVA && ev.fase != EV_FIN) {
-        ev.fase = EV_ABORTO;
-    }
-    est.fase_evasion = ev.fase;
+    ev.fase = EV_INACTIVA;
+    est.fase_evasion = EV_INACTIVA;
 }
 
 void navegacion_activar_tof(void) {
@@ -1143,19 +1148,11 @@ void navegacion_atender(void) {
 
     /* Protecciones prioritarias: vuelco (> 45 grados) y atasco (< 1 s, RF-06). */
     if (imu_hay_vuelco()) {
-        traccion_detener();
-        reiniciar_giro();
-        rutina = RUTINA_NINGUNA;
-        est.modo = MODO_SEGURIDAD;
-        est.alerta = ALERTA_VUELCO;
+        navegacion_fallo(ALERTA_VUELCO);
         return;
     }
-    if (traccion_hay_atasco()) {
-        traccion_detener();
-        reiniciar_giro();
-        rutina = RUTINA_NINGUNA;
-        est.modo = MODO_SEGURIDAD;
-        est.alerta = ALERTA_ATASCO;
+    if (tr.atasco) {
+        navegacion_fallo(ALERTA_ATASCO);
         return;
     }
     if (tr.signo_incorrecto) {

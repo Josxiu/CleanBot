@@ -32,7 +32,4 @@ void wifi_actualizar_sensores(const wifi_sensores_t *s);
 /* Actualiza los datos que se mandan a la ESP32. */
 void wifi_actualizar_estado(const navegacion_estado_t *e);
 
-/* Indica si la UART hacia la ESP32 quedo lista. */
-bool wifi_conectado(void);
-
 #endif /* WIFI_H */

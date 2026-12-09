@@ -123,7 +123,8 @@
 #define ARRANQUE_RECTA_2M       1
 #define ARRANQUE_ZIGZAG         2
 #define ARRANQUE_REBOTE         3
-#define MODO_ARRANQUE           ARRANQUE_REBOTE   /* arranca solo tras calibrar (REPOSO = espera orden Wi-Fi) */
+/* Modo de prueba temporal para probar sin el celular; cambiar a ARRANQUE_REPOSO para la entrega final. */
+#define MODO_ARRANQUE           ARRANQUE_REBOTE
 
 /* --- ToF VL53L0X (RF-02): I2C0 aparte de la IMU --- */
 #define TOF_BUS_I2C             i2c0

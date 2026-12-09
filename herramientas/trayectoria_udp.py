@@ -62,6 +62,7 @@ ALERTAS = {
     "atasco": "Una rueda está trabada. Revisa que nada la frene.",
     "ToF fallo": "Falla del sensor de distancia. Revisa su conexión.",
     "evasion bloqueada": "Quedó encerrado. Muévelo a un lugar despejado.",
+    "borde": "Detectó un borde o quedó levantado. Ponlo en piso firme y oprime Continuar.",
     "choques repetidos": "Chocó varias veces seguidas. Despeja el camino.",
     "giro trabado": "No logra girar. Revisa que nada lo trabe.",
     "encoder invertido": "Falla en el sensor de un motor.",
@@ -81,6 +82,10 @@ VENTANA_S = 30.0          # segundos que se ven en las graficas de RPM y PWM
 PASO_VEL = 10             # RPM por cada toque de - / +
 VEL_MIN, VEL_MAX = 30, 150
 PUERTO_HOLA = 5006        # la ESP escucha aqui el aviso de que el PC esta conectado
+ORDEN_REINTENTOS = 3      # envios UDP por orden, espaciados sin bloquear la ventana
+ORDEN_INTERVALO_S = 0.1
+LIMPIAR_ESPERA_S = 3.0    # plazo para confirmar que la Pico arranco antes de borrar el mapa
+RUTINA_DE_ORDEN = {"B": "rebote", "Z": "zigzag", "L": "recta"}
 CARPETA_DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos")
 COLUMNAS = ["seq", "t_ms", "x_mm", "y_mm", "yaw_deg", "modo", "alerta",
             "meta_a", "rpm_a", "meta_b", "rpm_b", "pwm_a", "pwm_b", "tof_mm", "tof", "borde",
@@ -175,7 +180,7 @@ def main():
     est = {"ultimo": None, "seq_previo": None, "perdidos": 0, "recibidos": 0, "t_ultimo": None,
            "t_hola": 0.0, "ip_esp": None, "tiempo_s": 0.0, "dist_mm": 0.0, "t_previo": None,
            "modo_previo": None, "vista": None, "icono": None, "vel_pedida": None, "t_pedida": 0.0,
-           "imu_n": None, "imu_t": 0.0}
+           "imu_n": None, "imu_t": 0.0, "reenvio": None, "pendiente_limpiar": None}
     # Lecturas vistas de cada borde y parachoques: probado cuando ya cambio al menos una vez
     vistos = {k: set() for k in ("borde_izq", "borde_der", "choque_izq", "choque_der")}
 
@@ -366,6 +371,7 @@ def main():
         if previo is not None:
             if m["seq"] < previo:          # la Pico se reinicio
                 limpiar()
+                est["pendiente_limpiar"] = None
                 print("seq volvio a empezar: la Pico se reinicio, limpio la grafica")
             elif m["seq"] > previo + 1:
                 est["perdidos"] += m["seq"] - previo - 1
@@ -374,8 +380,21 @@ def main():
         est["ultimo"] = m
         est["t_ultimo"] = time.time()
 
-        # Tiempo, recorrido y area: solo cuentan mientras trabaja
+        # Borrar el mapa solo cuando la Pico confirme que arranco la rutina nueva
         activo = m["modo"] in ACTIVOS
+        pend = est["pendiente_limpiar"]
+        if pend is not None:
+            rutina_ok = "rutina" not in m or m["rutina"] == pend["rutina"]
+            transicion = activo and est["modo_previo"] not in ACTIVOS and rutina_ok
+            reinicio_pose = (activo and rutina_ok and bool(xs) and math.hypot(m["x"], m["y"]) < 30.0
+                             and math.hypot(xs[-1], ys[-1]) > 120.0)
+            if transicion or reinicio_pose:
+                limpiar()
+                est["pendiente_limpiar"] = None
+            elif time.time() - pend["t"] > LIMPIAR_ESPERA_S:
+                est["pendiente_limpiar"] = None
+
+        # Tiempo, recorrido y area: solo cuentan mientras trabaja
         if activo and est["t_previo"] is not None:
             est["tiempo_s"] += min(max(m["t_ms"] - est["t_previo"], 0), 2000) / 1000.0
         est["t_previo"] = m["t_ms"]
@@ -425,12 +444,20 @@ def main():
             titulo, mensaje, tono, icono = "Sin conexión", "No llegan datos del robot.", "quieto", "error"
         else:
             titulo, mensaje, tono, icono = MODOS.get(m["modo"], (m["modo"], "", "quieto", "robot"))
-            if m["modo"] == "LIMPIEZA" and m.get("rutina") in RUTINAS:
-                titulo = f"{titulo} · {m['rutina']}"
-                mensaje = f"{RUTINAS[m['rutina']]} Rumbo {m['yaw']:.0f}°, meta {m['rumbo_meta']:.0f}°."
+            rutina = m.get("rutina")
+            if m["modo"] == "LIMPIEZA" and rutina in RUTINAS:
+                titulo = f"{titulo} · {rutina}"
+                mensaje = f"{RUTINAS[rutina]} Rumbo {m['yaw']:.0f}°, meta {m['rumbo_meta']:.0f}°."
+            elif m["modo"] in ACTIVOS and rutina in RUTINAS:
+                titulo = f"{titulo} · {rutina}"
+            elif m["modo"] == "REPOSO" and m.get("pausa") and rutina in RUTINAS:
+                titulo = f"En pausa · {rutina}"
+                mensaje = "Oprime Continuar (C) para seguir donde iba."
             if m["alerta"] != "ninguna" and m["alerta"] in ALERTAS:
                 if m["modo"] == "REPOSO" and m["alerta"] == "recorrido terminado":
                     titulo = "Recorrido terminado"
+                elif m["modo"] == "REPOSO" and m["alerta"] == "IMU sin datos":
+                    tono, icono = "aviso", "aviso"
                 mensaje = ALERTAS[m["alerta"]]
         t_titulo.set_text(titulo)
         t_mensaje.set_text(mensaje)
@@ -567,8 +594,25 @@ def main():
                 t_succion.set_text("Apagado")
                 t_succion.set_color(SUAVE)
 
+    def atender_reenvio():
+        """Completa los reenvios UDP pendientes de la ultima orden sin bloquear la ventana."""
+        r = est["reenvio"]
+        if r is None or est["ip_esp"] is None:
+            return
+        ahora = time.time()
+        if ahora - r["t_ultimo"] >= ORDEN_INTERVALO_S:
+            try:
+                sock.sendto(b"orden:" + r["texto"].encode(), (est["ip_esp"], PUERTO_HOLA))
+            except OSError:
+                pass
+            r["restantes"] -= 1
+            r["t_ultimo"] = ahora
+            if r["restantes"] <= 0:
+                est["reenvio"] = None
+
     def actualizar(_cuadro):
         mandar_hola()
+        atender_reenvio()
         leer_socket()
         m = est["ultimo"]
         if m is None:
@@ -582,14 +626,20 @@ def main():
         archivo.flush()
 
     def mandar(texto, aviso):
-        """Manda la orden a la ESP, que la pasa a la Pico."""
+        """Manda la orden 3 veces a la ESP (cancela reenvios viejos) y espera arranque para limpiar."""
         if est["ip_esp"] is None:
             print("Todavia no llegan datos de la ESP: no se sabe a donde mandar la orden")
             return
-        sock.sendto(b"orden:" + texto.encode(), (est["ip_esp"], PUERTO_HOLA))
-        print(f"Orden enviada: {aviso}")
-        if texto in ("B", "Z", "L"):            # recorrido nuevo: arranca desde (0, 0)
-            limpiar()
+        try:
+            sock.sendto(b"orden:" + texto.encode(), (est["ip_esp"], PUERTO_HOLA))
+        except OSError:
+            pass
+        est["reenvio"] = {"texto": texto, "restantes": ORDEN_REINTENTOS - 1, "t_ultimo": time.time()}
+        print(f"Orden enviada (x{ORDEN_REINTENTOS}): {aviso}")
+        if texto in RUTINA_DE_ORDEN:
+            est["pendiente_limpiar"] = {"rutina": RUTINA_DE_ORDEN[texto], "t": time.time()}
+        elif texto in ("D", "C", "R"):
+            est["pendiente_limpiar"] = None
 
     def continuar():
         m = est["ultimo"] or {}

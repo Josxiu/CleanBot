@@ -324,16 +324,6 @@ bool imu_atender(void) {
     return true;
 }
 
-void imu_recalibrar(void) {
-    est.calibrada = false;
-    est.vuelco = false;
-    cont_vuelco = 0u;
-    delta_yaw_acum = 0.0f;
-    frescas_acum = 0u;
-    hay_anterior = false;
-    reiniciar_acumuladores_calib();
-}
-
 float imu_tomar_delta_yaw(uint32_t *frescas) {
     const float d = delta_yaw_acum;
     if (frescas != NULL) {

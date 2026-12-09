@@ -128,7 +128,7 @@ static void leer_caracter(char c) {
         descartar_trama();
         en_trama = true;
         n_trama = 0u;
-    } else if (!en_trama) {
+    } else if (!en_trama || c == '\r') {
         return;
     } else if (c == '\n') {
         en_trama = false;
@@ -203,8 +203,4 @@ void wifi_actualizar_sensores(const wifi_sensores_t *s) {
 
 void wifi_actualizar_estado(const navegacion_estado_t *e) {
     estado_web = *e;
-}
-
-bool wifi_conectado(void) {
-    return iniciado;
 }

@@ -182,19 +182,3 @@ void evasion_giro_terminado(evasion_t *e, const navegacion_tof_t *t, uint64_t ah
         cambiar(e, EV_VERIFICAR_RETORNO, ahora, t->muestras);
     }
 }
-
-const char *evasion_nombre(evasion_fase_t f) {
-    switch (f) {
-        case EV_INACTIVA:          return "INACTIVA";
-        case EV_FRENO:             return "FRENO";
-        case EV_GIRO_LATERAL:      return "GIRO_LATERAL";
-        case EV_VERIFICAR_LATERAL: return "VERIFICAR_LATERAL";
-        case EV_PASO:              return "PASO_LATERAL";
-        case EV_FRENO_RETORNO:     return "FRENO_RETORNO";
-        case EV_GIRO_RETORNO:      return "GIRO_RETORNO";
-        case EV_VERIFICAR_RETORNO: return "VERIFICAR_RETORNO";
-        case EV_FIN:               return "FIN";
-        case EV_ABORTO:            return "ABORTO";
-        default:                   return "?";
-    }
-}

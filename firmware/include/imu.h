@@ -29,9 +29,6 @@ void imu_pedir_lectura(void);
 /* Vacia la FIFO RX y actualiza calibracion, roll/pitch, gz y vuelco. */
 bool imu_atender(void);
 
-/* Reinicia la calibracion del giroscopio (el robot debe estar quieto). */
-void imu_recalibrar(void);
-
 /* Devuelve el giro acumulado en Z (grados) desde la ultima consulta y lo pone en 0;
  * en frescas (puede ser NULL) deja cuantas muestras nuevas se integraron (~10 cada 50 ms). */
 float imu_tomar_delta_yaw(uint32_t *frescas);
