@@ -113,7 +113,8 @@
 #define GIRO_TRABADO_MS         1500u   /* ... cada 1,5 s; si no, giro trabado */
 #define GIRO_SIGNO_OPUESTO_DEG  8.0f    /* alejarse 8 grados del objetivo = gira al lado contrario */
 #define PA01_DISTANCIA_MM       2000.0f /* recorrido recto de 2 m para PA-01 (RF-01) */
-#define CARRIL_LARGO_MM         1400.0f
+#define CARRIL_LARGO_MM         1400.0f /* largo fijo de carril cuando el ToF esta inactivo */
+#define CARRIL_TOPE_TOF_MM      5000.0f /* tope de seguridad pared a pared con ToF activo */
 #define CARRIL_PASO_MM          200.0f
 #define DEPOSITO_TIEMPO_MAX_S   900u    /* 15 min de operacion para aviso de deposito lleno (pruebas) */
 

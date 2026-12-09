@@ -29,7 +29,8 @@ typedef enum {
     ALERTA_GIRO,
     ALERTA_ENCODER,
     ALERTA_CHOQUE,
-    ALERTA_IMU                      /* 1 s sin datos de la IMU: pausa hasta que vuelva */
+    ALERTA_IMU,                     /* 1 s sin datos de la IMU: pausa hasta que vuelva */
+    ALERTA_RECORRIDO_TERMINADO      /* zigzag completo: termino el area y volvio a reposo */
 } alerta_t;
 
 typedef enum {

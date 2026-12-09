@@ -66,6 +66,7 @@ ALERTAS = {
     "giro trabado": "No logra girar. Revisa que nada lo trabe.",
     "encoder invertido": "Falla en el sensor de un motor.",
     "IMU sin datos": "No llegan datos del sensor de giro (IMU). Revisa su conexión; al volver, oprime Continuar.",
+    "recorrido terminado": "Terminó de limpiar el área. Oprime Limpiar (Z) para otro recorrido.",
 }
 RUTINAS = {"rebote": "Avanza y gira al encontrar un obstáculo.",
            "zigzag": "Recorre el piso en carriles.",
@@ -428,6 +429,8 @@ def main():
                 titulo = f"{titulo} · {m['rutina']}"
                 mensaje = f"{RUTINAS[m['rutina']]} Rumbo {m['yaw']:.0f}°, meta {m['rumbo_meta']:.0f}°."
             if m["alerta"] != "ninguna" and m["alerta"] in ALERTAS:
+                if m["modo"] == "REPOSO" and m["alerta"] == "recorrido terminado":
+                    titulo = "Recorrido terminado"
                 mensaje = ALERTAS[m["alerta"]]
         t_titulo.set_text(titulo)
         t_mensaje.set_text(mensaje)

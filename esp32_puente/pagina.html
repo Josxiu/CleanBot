@@ -219,7 +219,8 @@ const ALERTAS = {
   "choques repetidos": "Chocó varias veces seguidas. Despeja el camino.",
   "giro trabado":      "No logra girar. Revisa que nada lo trabe.",
   "encoder invertido": "Falla en el sensor de un motor.",
-  "IMU sin datos":     "No llegan datos del sensor de giro (IMU). Revisa su conexión; al volver, oprime Continuar."
+  "IMU sin datos":     "No llegan datos del sensor de giro (IMU). Revisa su conexión; al volver, oprime Continuar.",
+  "recorrido terminado": "Terminó de limpiar el área. Oprime Limpiar para otro recorrido."
 };
 const BORDES = ["Piso en ambos", "Vacío a la izquierda", "Vacío a la derecha", "Vacío en ambos"];
 
@@ -307,7 +308,10 @@ function pintarEstado(e) {
   let [titulo, mensaje, tono, icono] = MODOS[e.modo] || [e.modo, "", "quieto", "robot"];
   if (e.modo === "LIMPIEZA" && RUTINAS[e.rutina]) { titulo += " · " + e.rutina; mensaje = RUTINAS[e.rutina]; }
   if (falla && e.alerta && e.alerta !== "ninguna") mensaje = ALERTAS[e.alerta] || ("Alerta: " + e.alerta);
-  else if (e.alerta && e.alerta !== "ninguna" && (ACTIVOS.includes(e.modo) || e.alerta === "IMU sin datos")) mensaje = ALERTAS[e.alerta] || mensaje;
+  else if (e.alerta && e.alerta !== "ninguna" && (ACTIVOS.includes(e.modo) || e.alerta === "IMU sin datos" || e.alerta === "recorrido terminado")) {
+    if (e.modo === "REPOSO" && e.alerta === "recorrido terminado") titulo = "Recorrido terminado";
+    mensaje = ALERTAS[e.alerta] || mensaje;
+  }
   $("titulo").textContent = titulo; $("mensaje").textContent = mensaje;
   $("icono").innerHTML = ICONOS[icono];
   $("tarjeta-estado").className = "tarjeta tono-" + tono;

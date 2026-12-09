@@ -22,6 +22,7 @@ typedef struct {
 static const patron_t PATRON_ARRANQUE  = { 120u,   0u, 1u,     0u };   /* empieza a limpiar */
 static const patron_t PATRON_ESCAPE    = { 300u,   0u, 1u,     0u };   /* rebote encerrado: escapa */
 static const patron_t PATRON_SENSOR    = { 100u, 100u, 2u,     0u };   /* fallo el ToF (sigue sin el) o la IMU */
+static const patron_t PATRON_TERMINADO = { 150u, 100u, 3u,     0u };   /* recorrido terminado: 3 pitidos cortos */
 static const patron_t PATRON_SEGURIDAD = { 200u, 200u, 5u,  2000u };   /* vuelco, atasco, encerrado... */
 static const patron_t PATRON_DEPOSITO  = { 600u, 300u, 3u, 10000u };   /* deposito lleno */
 
@@ -85,9 +86,13 @@ static void detectar_eventos(modo_t modo, alerta_t alerta, uint32_t escapes) {
     } else if (escapes != escapes_previos) {
         empezar(&PATRON_ESCAPE);
     }
-    /* aparte del cambio de modo: la IMU sin datos puede pausar en el mismo paso */
-    if (alerta != alerta_previa && (alerta == ALERTA_TOF || alerta == ALERTA_IMU) && modo != MODO_SEGURIDAD) {
-        empezar(&PATRON_SENSOR);
+    /* aparte del cambio de modo: estas alertas pueden llegar al pasar a reposo */
+    if (alerta != alerta_previa && modo != MODO_SEGURIDAD) {
+        if (alerta == ALERTA_TOF || alerta == ALERTA_IMU) {
+            empezar(&PATRON_SENSOR);
+        } else if (alerta == ALERTA_RECORRIDO_TERMINADO) {
+            empezar(&PATRON_TERMINADO);
+        }
     }
     escapes_previos = escapes;
     modo_previo = modo;
