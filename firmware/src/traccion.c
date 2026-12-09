@@ -179,6 +179,7 @@ static bool signo_contrario(motor_t *m, float meta_rpm, float medida_rpm) {
     return m->ticks_signo >= ENCODER_SIGNO_TICKS;
 }
 
+/* Atasco: meta >= ATASCO_META_MIN, PWM >= 70 % y rueda a menos de 5 RPM durante 0,3 s. */
 static bool verificar_atasco(motor_t *m, float meta_rpm, float medida_rpm) {
     const float meta_abs = fabsf(meta_rpm);
     const float rpm_abs = fabsf(medida_rpm);
@@ -186,7 +187,7 @@ static bool verificar_atasco(motor_t *m, float meta_rpm, float medida_rpm) {
 
     const bool sospecha = (meta_abs >= ATASCO_META_MIN)
                        && (pwm_abs >= ATASCO_PWM_MIN)
-                       && (rpm_abs < ATASCO_RPM_MIN || rpm_abs < ATASCO_FRACCION * meta_abs);
+                       && (rpm_abs < ATASCO_RPM_MIN);
     if (sospecha) {
         if (m->ticks_atasco < ATASCO_TICKS) {
             m->ticks_atasco++;

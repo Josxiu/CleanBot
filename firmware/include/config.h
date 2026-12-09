@@ -77,15 +77,14 @@
 #define MM_POR_PULSO            (3.14159265f * RUEDA_DIAMETRO_MM / PULSOS_POR_VUELTA)
 
 /* --- Control PI de velocidad --- */
-#define PI_KP                   0.12f
-#define PI_KI                   1.5f
-#define PI_KFF                  0.2f
+#define PI_KP                   0.19f   /* 0,12 x 1,6: recupera la ganancia de lazo probada con las RPM infladas */
+#define PI_KI                   2.4f    /* 1,5 x 1,6, por lo mismo */
+#define PI_KFF                  0.5f    /* provisional: PWM de regimen / RPM de prueba_traccion (medido ~22 % a 40 RPM) */
 #define PI_INTEGRAL_MAX         120.0f
 
 /* --- Deteccion de atasco (RF-06) --- */
 #define ATASCO_PWM_MIN          70.0f   /* % de PWM minimo para sospechar atasco */
-#define ATASCO_FRACCION         0.25f   /* fraccion minima de la meta esperada */
-#define ATASCO_RPM_MIN          8.0f    /* RPM minimas esperadas en movimiento */
+#define ATASCO_RPM_MIN          5.0f    /* menos que esto con PWM alto = rueda bloqueada */
 #define ATASCO_META_MIN         15.0f   /* metas menores no se evaluan */
 #define ATASCO_TICKS            6u      /* 6 x 50 ms = 0,3 s (< 1 s) */
 #define ENCODER_SIGNO_MIN_RPM   8.0f    /* rueda girando al reves de la meta: encoder o motor invertido */
@@ -94,11 +93,11 @@
 /* --- Navegacion, filtro de Kalman 1D (RF-01) y deposito por tiempo (Simp. #6) --- */
 #define KALMAN_Q_DEG2           0.05f   /* varianza de proceso del giroscopio Z */
 #define KALMAN_R_DEG2           4.0f    /* varianza de medicion del giro por encoders */
-#define VEL_LIMPIEZA_RPM        65.0f   /* avance normal (~14 cm/s); se cambia con la orden M */
+#define VEL_LIMPIEZA_RPM        45.0f   /* avance normal (~97 mm/s con rueda de 41 mm); se cambia con la orden M */
 #define VEL_AVANCE_MIN_RPM      30.0f   /* limites de la orden remota M (velocidad de avance) */
 #define VEL_AVANCE_MAX_RPM      150.0f
-#define VEL_AVANCE_MAX_TOF_RPM  70.0f   /* tope con ToF activo: la zona de frenado baja la velocidad */
-#define VEL_GIRO_RPM            60.0f
+#define VEL_AVANCE_MAX_TOF_RPM  60.0f   /* tope con ToF activo: la zona de frenado baja la velocidad */
+#define VEL_GIRO_RPM            40.0f   /* ~60 grados/s de giro en el sitio */
 #define K_RUMBO                 0.0f    /* correccion de rumbo apagada: ambas ruedas a la misma meta (antes 1.5) */
 #define CORR_RUMBO_MAX          25.0f
 #define GIRO_TOLERANCIA_DEG     2.0f
@@ -125,9 +124,9 @@
 #define TOF_BUS_HZ              400000u
 
 /* --- Evasion con ToF: cambio de carril reactivo (valores iniciales, ajustar en el chasis) --- */
-#define VEL_TOF_AVANCE_RPM      65.0f   /* avance con ToF activo, lejos de obstaculos */
-#define VEL_SIN_RETORNO_RPM     35.0f   /* sin pared a la vista (8190): avance reducido */
-#define VEL_FRENADO_MIN_RPM     30.0f   /* velocidad al final de la zona de frenado */
+#define VEL_TOF_AVANCE_RPM      45.0f   /* avance con ToF activo, lejos de obstaculos */
+#define VEL_SIN_RETORNO_RPM     25.0f   /* sin pared a la vista (8190): avance reducido */
+#define VEL_FRENADO_MIN_RPM     20.0f   /* velocidad al final de la zona de frenado */
 #define FRENADO_INICIO_MM       400.0f  /* desde aqui baja la velocidad en linea recta ... */
 #define FRENADO_FIN_MM          150.0f  /* ... hasta VEL_FRENADO_MIN_RPM; a 100 mm para (obstaculo.h) */
 #define VEL_EVASION_PASO_RPM    30.0f
@@ -165,7 +164,7 @@
 #define BORDE_CONFIRMA_PISO_MS  50u     /* vacio -> piso: 10 muestras de 5 ms */
 
 /* --- Evasion de vacios --- */
-#define VEL_RETROCESO_RPM       25.0f   /* retroceso lento: no hay sensor atras */
+#define VEL_RETROCESO_RPM       20.0f   /* retroceso lento (~43 mm/s): no hay sensor atras */
 #define BORDE_RETROCESO_MM      80.0f   /* retroceso minimo (PA-03 usa 5 a 10 cm) */
 #define BORDE_RETROCESO_MAX_MM  150.0f  /* si sigue viendo vacio: levantado o sensor fallando */
 #define BORDE_GIRO_DEG          60.0f   /* giro alejandose del lado con vacio */
