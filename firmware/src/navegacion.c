@@ -572,6 +572,7 @@ static float    bd_rumbo_plan = 0.0f;   /* rumbo de la rutina al detectar el vac
 static uint32_t bd_tiempo_ms = 0u;      /* duracion de la evasion actual */
 static uint32_t bd_seguidas = 0u;       /* evasiones sin avanzar BORDE_REARME_MM entre ellas */
 static float    bd_avance_mm = 0.0f;    /* avance acumulado desde la ultima evasion */
+static evasion_fase_t bd_fase_ev = EV_INACTIVA; /* fase del cambio de carril que interrumpio la retirada */
 
 static void reiniciar_borde(void) {
     bd_fase = BD_RETROCESO;
@@ -582,6 +583,7 @@ static void reiniciar_borde(void) {
     bd_tiempo_ms = 0u;
     bd_seguidas = 0u;
     bd_avance_mm = 0.0f;
+    bd_fase_ev = EV_INACTIVA;
 }
 
 static bool en_retirada(void) {
@@ -599,6 +601,7 @@ static void iniciar_retirada(bool choque, unsigned lado) {
     }
     if (!en_retirada()) {
         bd_rumbo_plan = rumbo_meta_deg;         /* rumbo de la rutina antes de la retirada */
+        bd_fase_ev = (est.modo == MODO_EVASION) ? ev.fase : EV_INACTIVA;
     }
     bd_fase = BD_RETROCESO;
     bd_retro_mm = 0.0f;
@@ -636,7 +639,23 @@ static void reanudar_zigzag_tras_vacio(void) {
     reiniciar_giro();
     est.modo = MODO_LIMPIEZA;
     if (usar_tof) {
-        comenzar_evasion();                     /* mismo cambio de carril que ante un obstaculo */
+        /* choque o vacio yendo de lado: ese lado cuenta como bloqueado */
+        if (bd_fase_ev == EV_GIRO_LATERAL || bd_fase_ev == EV_VERIFICAR_LATERAL || bd_fase_ev == EV_PASO) {
+            if (ev.alternativo) {
+                terminar_recorrido();           /* lado bloqueado sin otro lado que probar */
+                return;
+            }
+            evasion_iniciar(&ev, zz_rumbo_carril_deg, -ev.sentido, false, ahora_tof);  /* lado opuesto */
+        } else if (bd_fase_ev == EV_FRENO_RETORNO || bd_fase_ev == EV_GIRO_RETORNO
+                   || bd_fase_ev == EV_VERIFICAR_RETORNO) {
+            evasion_reanudar_retorno(&ev, zz_rumbo_carril_deg, ev.sentido, ahora_tof);  /* sin otro paso */
+        } else {
+            comenzar_evasion();                 /* mismo cambio de carril que ante un obstaculo */
+            return;
+        }
+        rumbo_meta_deg = ev.rumbo_objetivo;
+        est.fase_evasion = ev.fase;
+        est.modo = MODO_EVASION;
         return;
     }
     if (zz_fase == ZZ_CARRIL || zz_fase == ZZ_ALINEAR) {
