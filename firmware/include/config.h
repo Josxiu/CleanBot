@@ -106,8 +106,8 @@
 #define VEL_GIRO_RPM            40.0f   /* ~60 grados/s de giro en el sitio */
 #define VEL_GIRO_FINO_RPM       20.0f   /* ~30 grados/s (~1,5 grados/paso) en los ultimos grados */
 #define GIRO_ZONA_LENTA_DEG     20.0f   /* desde aqui baja a VEL_GIRO_FINO_RPM */
-#define K_RUMBO                 0.0f    /* correccion de rumbo apagada: ambas ruedas a la misma meta (antes 1.5) */
-#define CORR_RUMBO_MAX          25.0f
+#define K_RUMBO                 1.0f    /* RPM/grado (~1,5 grados/s por grado, tau ~0,7 s; signo comprobado con prueba_giro) */
+#define CORR_RUMBO_MAX          15.0f   /* tope de correccion diferencial en RPM */
 #define GIRO_TOLERANCIA_DEG     2.0f
 #define GIRO_PROGRESO_DEG       4.0f    /* avance minimo del giro ... */
 #define GIRO_TRABADO_MS         1500u   /* ... cada 1,5 s; si no, giro trabado */
