@@ -60,7 +60,7 @@ ALERTAS = {
     "deposito lleno": "Vacía el depósito y oprime Continuar.",
     "vuelco": "Se volcó. Ponlo derecho sobre el piso, oprime Continuar (R) y luego Limpiar (Z).",
     "atasco": "Una rueda está trabada. Revisa que nada la frene.",
-    "ToF fallo": "Falla del sensor de distancia. Revisa su conexión.",
+    "ToF fallo": "Falla del sensor de distancia. Revisa su conexión; si quedó en pausa, Continuar (C).",
     "evasion bloqueada": "Quedó encerrado. Muévelo a un lugar despejado.",
     "borde": "Detectó un borde o quedó levantado. Ponlo en piso firme, oprime Continuar (R) y luego Limpiar (Z).",
     "choques repetidos": "Chocó varias veces seguidas. Despeja el camino.",
