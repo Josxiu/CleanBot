@@ -1,12 +1,13 @@
 /* Subsistema Wi-Fi por puente ESP32: la Pico manda el estado por UART con DMA y la ESP
  * lo reenvia al PC por UDP y lo muestra en su pagina HTTP (RF-05). Las ordenes remotas
- * (una letra, o M + RPM + fin de linea) vuelven por la misma UART y se leen por sondeo con flag_wifi. */
+ * vuelven por la misma UART en tramas #carga*XX (XX = XOR de la carga) y se leen por sondeo con flag_wifi. */
 #include "wifi.h"
 #include "config.h"
 #include "succion.h"
 #include "traccion.h"
 
 #include <stdio.h>
+#include <string.h>
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
 #include "hardware/uart.h"
@@ -14,6 +15,10 @@
 
 #define LLAMADAS_ENVIO  (WIFI_ENVIO_PERIODO_MS / WIFI_PERIODO_MS)
 #define LINEA_MAX       224u
+#define TRAMA_MAX       7u      /* lo mas largo entre # y fin de linea: M150*79 */
+#define UART_ERRORES    (UART_UARTDR_FE_BITS | UART_UARTDR_PE_BITS | UART_UARTDR_BE_BITS | UART_UARTDR_OE_BITS)
+
+static const char ORDENES[] = "BZLDCRVA";
 
 static bool iniciado = false;
 static navegacion_estado_t estado_web;
@@ -23,6 +28,9 @@ static int canal_dma = -1;
 static uint32_t seq = 0u;
 static void (*al_recibir_orden)(char) = NULL;
 static void (*al_recibir_velocidad)(float) = NULL;
+static char trama[TRAMA_MAX];   /* lo recibido despues de # */
+static uint32_t n_trama = 0u;
+static bool en_trama = false;   /* false: se espera el # de la siguiente trama */
 
 /* Arma seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,
  * tof_mm,tof,borde,succion,succion_permitida,vel,choque,inclinacion,imu_fallos,pausa
@@ -54,27 +62,67 @@ static void enviar_trayectoria(void) {
     seq++;
 }
 
-/* Ordenes de una letra; "M120" + fin de linea junta los digitos y entrega la velocidad. */
-static void leer_caracter(char c) {
-    static bool leyendo_vel = false;
-    static uint32_t valor = 0u;
+/* Valor de un digito hexadecimal en mayuscula, o -1 si no lo es. */
+static int valor_hex(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
 
-    if (leyendo_vel) {
-        if (c >= '0' && c <= '9' && valor < 1000u) {
-            valor = valor * 10u + (uint32_t)(c - '0');
-        } else {
-            leyendo_vel = false;
-            if (c == '\n' && al_recibir_velocidad != NULL) {
-                al_recibir_velocidad((float)valor);
-            }
+/* Revisa "carga*XX" y ejecuta la orden; cualquier falla descarta la trama entera. */
+static void ejecutar_trama(void) {
+    if (n_trama < 4u || trama[n_trama - 3u] != '*') {
+        return;
+    }
+    const uint32_t n_carga = n_trama - 3u;
+    uint8_t suma = 0u;
+    for (uint32_t i = 0u; i < n_carga; i++) {
+        suma ^= (uint8_t)trama[i];
+    }
+    const int alto = valor_hex(trama[n_trama - 2u]);
+    const int bajo = valor_hex(trama[n_trama - 1u]);
+    if (alto < 0 || bajo < 0 || suma != (uint8_t)(alto * 16 + bajo)) {
+        return;
+    }
+    if (n_carga == 1u && memchr(ORDENES, trama[0], sizeof(ORDENES) - 1u) != NULL) {
+        if (al_recibir_orden != NULL) {
+            al_recibir_orden(trama[0]);
         }
         return;
     }
-    if (c == 'M') {
-        leyendo_vel = true;
-        valor = 0u;
-    } else if (al_recibir_orden != NULL && c >= 'A' && c <= 'Z') {
-        al_recibir_orden(c);
+    if (trama[0] != 'M' || n_carga < 3u) {
+        return;
+    }
+    uint32_t rpm = 0u;
+    for (uint32_t i = 1u; i < n_carga; i++) {
+        if (trama[i] < '0' || trama[i] > '9') {
+            return;
+        }
+        rpm = rpm * 10u + (uint32_t)(trama[i] - '0');
+    }
+    if (al_recibir_velocidad != NULL) {
+        al_recibir_velocidad((float)rpm);
+    }
+}
+
+/* Junta los bytes entre # y fin de linea; # reinicia la trama y si sobran bytes se descarta. */
+static void leer_caracter(char c) {
+    if (c == '#') {
+        en_trama = true;
+        n_trama = 0u;
+    } else if (!en_trama) {
+        return;
+    } else if (c == '\n') {
+        en_trama = false;
+        ejecutar_trama();
+    } else if (n_trama >= TRAMA_MAX) {
+        en_trama = false;
+    } else {
+        trama[n_trama++] = c;
     }
 }
 
@@ -112,7 +160,12 @@ void wifi_atender(void) {
     }
     /* La FIFO guarda 32 bytes: a 25 ms entre lecturas no se pierde ninguna orden */
     while (uart_is_readable(UART_ESP)) {
-        leer_caracter((char)uart_getc(UART_ESP));
+        const uint32_t dato = uart_get_hw(UART_ESP)->dr;
+        if (dato & UART_ERRORES) {
+            en_trama = false;   /* byte con error de trama, paridad, break o desborde */
+        } else {
+            leer_caracter((char)(dato & 0xFFu));
+        }
     }
     if (++n_envio >= LLAMADAS_ENVIO) {
         n_envio = 0u;

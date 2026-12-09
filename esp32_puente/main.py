@@ -7,10 +7,12 @@
 # manda "hola" cada segundo al puerto 5006: mientras llegue, la ESP le envia directo al PC
 # (con reintentos del Wi-Fi); si no, envia en difusion a toda la red.
 #
-# Ordenes remotas (una letra, se pasan tal cual a la Pico por GPIO13):
+# Ordenes remotas (carga de una letra, o M + 2 o 3 digitos de RPM):
 #   B rebote, Z zigzag, L recta, D pausar, C continuar, R restablecer, V ventilador, A apagar ventilador
-#   M + RPM fija la velocidad de avance (a la Pico va "M80" con fin de linea)
+#   M + RPM fija la velocidad de avance
 # Llegan del visor ("orden:Z" u "orden:M80" al puerto 5006) o de la pagina (/orden?c=M80).
+# A la Pico van por GPIO13 como trama #carga*XX + fin de linea, con XX = XOR de la carga en hex
+# (ej. #B*42, #M80*45); la Pico descarta lo que no cumpla, asi el ruido del cable no da ordenes.
 #
 # Conexiones (las cuatro juntas al final de la fila izquierda de la ESP):
 #   Pico GP4 (UART1 TX, pin 6)  ->  ESP GPIO14 (RX)
@@ -108,13 +110,18 @@ def conectar():
 
 
 def mandar_orden(texto):
-    """Una letra de ORDENES, o M seguida de las RPM (ej. b"M80")."""
-    if texto[:1] == b"M" and 1 < len(texto) <= 4 and texto[1:].isdigit():
-        uart.write(texto + b"\n")
+    """Una letra de ORDENES, o M y 2 o 3 digitos de RPM (ej. b"M80"); sale como #carga*XX."""
+    if len(texto) == 1 and texto[0] in ORDENES:
+        print("Orden a la Pico:", texto.decode())
+    elif texto[:1] == b"M" and 3 <= len(texto) <= 4 and texto[1:].isdigit():
         print("Velocidad a la Pico:", texto[1:].decode(), "RPM")
-    elif texto and texto[0] in ORDENES:
-        uart.write(texto[:1])
-        print("Orden a la Pico:", chr(texto[0]))
+    else:
+        print("Orden no valida:", texto)
+        return
+    suma = 0
+    for b in texto:
+        suma ^= b
+    uart.write(b"#" + texto + b"*" + ("%02X" % suma).encode() + b"\n")
 
 
 def pc_activo():

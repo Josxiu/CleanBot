@@ -15,7 +15,7 @@ void wifi_atender(void);
 /* Funcion que ejecuta cada orden de una letra que llega de la ESP32. */
 void wifi_registrar_orden(void (*al_recibir)(char orden));
 
-/* Funcion que recibe la velocidad de la orden M ("M120" + fin de linea = 120 RPM). */
+/* Funcion que recibe la velocidad de la orden M (trama #M120*7E = 120 RPM). */
 void wifi_registrar_velocidad(void (*al_recibir)(float rpm));
 
 /* Lecturas de sensores para revisar el carro desde el visor y el celular. */
