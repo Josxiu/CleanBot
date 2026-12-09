@@ -62,7 +62,7 @@ ALERTAS = {
     "atasco": "Una rueda está trabada. Revisa que nada la frene.",
     "ToF fallo": "Falla del sensor de distancia. Revisa su conexión.",
     "evasion bloqueada": "Quedó encerrado. Muévelo a un lugar despejado.",
-    "borde": "Detectó un borde o quedó levantado. Ponlo en piso firme y oprime Continuar.",
+    "borde": "Detectó un borde o quedó levantado. Ponlo en piso firme, oprime Continuar (R) y luego Limpiar (Z).",
     "choques repetidos": "Chocó varias veces seguidas. Despeja el camino.",
     "giro trabado": "No logra girar. Revisa que nada lo trabe.",
     "encoder invertido": "Falla en el sensor de un motor.",
