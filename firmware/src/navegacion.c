@@ -867,8 +867,8 @@ void navegacion_reiniciar_pose(void) {
 
 /* Arranca la rutina en limpieza si el ToF da permiso, o en espera si falta permiso temporal. */
 static void entrar_modo_rutina(void) {
-    if (est.alerta == ALERTA_RECORRIDO_TERMINADO || (usar_tof && est.alerta == ALERTA_TOF)) {
-        est.alerta = ALERTA_NINGUNA;            /* si el ToF sigue fallando, desactivar_tof la vuelve a poner */
+    if (est.alerta == ALERTA_RECORRIDO_TERMINADO || est.alerta == ALERTA_TOF) {
+        est.alerta = usar_tof ? ALERTA_NINGUNA : ALERTA_TOF;    /* si el ToF falla, desactivar_tof la pone */
     }
     if (usar_tof && ultimo_tof.estado == TOF_FALLO) {
         desactivar_tof();
@@ -998,7 +998,7 @@ static void vigilar_imu(bool sana) {
             imu_sin_datos = false;              /* volvio: si ya pauso, C continua */
             pausa_por_imu = false;              /* si aun no pausaba, sigue limpiando */
             if (est.alerta == ALERTA_IMU) {
-                est.alerta = ALERTA_NINGUNA;
+                est.alerta = usar_tof ? ALERTA_NINGUNA : ALERTA_TOF;   /* sin ToF el aviso sigue */
             }
         }
     } else {
@@ -1130,7 +1130,11 @@ void navegacion_restablecer(void) {
     traccion_limpiar_atasco();
     tiempo_operacion_ms = 0u;
     est.tiempo_operacion_s = 0u;
-    est.alerta = imu_sin_datos ? ALERTA_IMU : ALERTA_NINGUNA;   /* la de IMU sigue hasta que vuelva */
+    if (imu_sin_datos) {
+        est.alerta = ALERTA_IMU;                /* la de IMU sigue hasta que vuelva */
+    } else {
+        est.alerta = usar_tof ? ALERTA_NINGUNA : ALERTA_TOF;
+    }
     pausa_por_imu = false;
     if (est.modo == MODO_DEPOSITO_LLENO) {
         est.modo = MODO_REPOSO;                 /* la rutina quedo en pausa al llenarse: C la retoma */
