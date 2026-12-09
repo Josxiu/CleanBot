@@ -196,13 +196,18 @@ const ICONOS = {
 const MODOS = {
   CALIBRANDO:     ["Preparando", "Calibrando sensores. No muevas el robot.", "quieto", "reloj"],
   REPOSO:         ["Listo", "Ponlo en el piso y oprime Limpiar.", "quieto", "ok"],
-  LIMPIEZA:       ["Limpiando", "Recorriendo el piso en carriles.", "limpiando", "robot"],
+  LIMPIEZA:       ["Limpiando", "Recorriendo el piso.", "limpiando", "robot"],
   EVASION:        ["Esquivando", "Encontró un obstáculo y busca otro camino.", "aviso", "aviso"],
   ESPERA_TOF:     ["Revisando el camino", "Espera una lectura del sensor de distancia.", "aviso", "reloj"],
   BORDE:          ["Borde detectado", "Hay un escalón o vacío. Se aleja de él.", "aviso", "aviso"],
   CHOQUE:         ["Choque", "Tocó algo con el parachoques y retrocede.", "aviso", "aviso"],
   SEGURIDAD:      ["Detenido", "Se detuvo por seguridad.", "error", "error"],
   DEPOSITO_LLENO: ["Depósito lleno", "Vacía el depósito y oprime Continuar.", "error", "cubo"]
+};
+const RUTINAS = {
+  rebote: "Avanza y gira al encontrar un obstáculo.",
+  zigzag: "Recorre el piso en carriles.",
+  recta:  "Avanza en línea recta."
 };
 const ALERTAS = {
   "deposito lleno":    "Vacía el depósito y oprime Continuar.",
@@ -299,6 +304,7 @@ function dibujar() {
 function pintarEstado(e) {
   const falla = DETENIDO_POR_FALLA.includes(e.modo);
   let [titulo, mensaje, tono, icono] = MODOS[e.modo] || [e.modo, "", "quieto", "robot"];
+  if (e.modo === "LIMPIEZA" && RUTINAS[e.rutina]) { titulo += " · " + e.rutina; mensaje = RUTINAS[e.rutina]; }
   if (falla && e.alerta && e.alerta !== "ninguna") mensaje = ALERTAS[e.alerta] || ("Alerta: " + e.alerta);
   else if (e.alerta && e.alerta !== "ninguna" && ACTIVOS.includes(e.modo)) mensaje = ALERTAS[e.alerta] || mensaje;
   $("titulo").textContent = titulo; $("mensaje").textContent = mensaje;

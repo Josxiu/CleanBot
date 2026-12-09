@@ -31,6 +31,13 @@ typedef enum {
     ALERTA_CHOQUE
 } alerta_t;
 
+typedef enum {
+    RUTINA_NINGUNA = 0,
+    RUTINA_RECTA,
+    RUTINA_ZIGZAG,
+    RUTINA_REBOTE
+} rutina_t;
+
 typedef struct {
     float    x_mm;
     float    y_mm;
@@ -47,6 +54,8 @@ typedef struct {
     bool tof_activo;
     uint32_t escapes;               /* maniobras de escape del rebote (avisa al buzzer) */
     bool pausada;                  /* D detuvo una rutina que C puede retomar */
+    float rumbo_meta_deg;           /* rumbo que busca la rutina (se copia al pedir el estado) */
+    rutina_t rutina;                /* la que va en curso, o la pausada si D la detuvo */
 } navegacion_estado_t;
 
 /* Inicializa odometria, filtro de Kalman 1D y maquina de estados. */
@@ -109,5 +118,6 @@ bool navegacion_andando(modo_t m);
 /* Nombres legibles para telemetria USB y pagina HTTP. */
 const char *navegacion_nombre_modo(modo_t m);
 const char *navegacion_nombre_alerta(alerta_t a);
+const char *navegacion_nombre_rutina(rutina_t r);
 
 #endif /* NAVEGACION_H */

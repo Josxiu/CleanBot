@@ -14,7 +14,7 @@
 #include "pico/time.h"
 
 #define LLAMADAS_ENVIO  (WIFI_ENVIO_PERIODO_MS / WIFI_PERIODO_MS)
-#define LINEA_MAX       224u
+#define LINEA_MAX       250u    /* la ESP descarta lineas mas largas */
 #define TRAMA_MAX       7u      /* lo mas largo entre # y fin de linea: M150*79 */
 #define UART_ERRORES    (UART_UARTDR_FE_BITS | UART_UARTDR_PE_BITS | UART_UARTDR_BE_BITS | UART_UARTDR_OE_BITS)
 
@@ -31,9 +31,11 @@ static void (*al_recibir_velocidad)(float) = NULL;
 static char trama[TRAMA_MAX];   /* lo recibido despues de # */
 static uint32_t n_trama = 0u;
 static bool en_trama = false;   /* false: se espera el # de la siguiente trama */
+static uint32_t ordenes_rechazadas = 0u;   /* tramas descartadas: mide el ruido en GP5 */
 
 /* Arma seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,
- * tof_mm,tof,borde,succion,succion_permitida,vel,choque,inclinacion,imu_fallos,pausa
+ * tof_mm,tof,borde,succion,succion_permitida,vel,choque,inclinacion,imu_fallos,pausa,
+ * rumbo_meta,rutina,imu_muestras,ordenes_rechazadas
  * y la deja saliendo por la UART sin esperar. */
 static void enviar_trayectoria(void) {
     if (dma_channel_is_busy((uint)canal_dma)) {
@@ -43,7 +45,7 @@ static void enviar_trayectoria(void) {
     traccion_obtener_estado(&tr);
     const uint32_t t_ms = to_ms_since_boot(get_absolute_time());
     const int n = snprintf(linea, sizeof(linea),
-                           "%lu,%lu,%.1f,%.1f,%.2f,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%u,%s,%u,%u,%u,%.0f,%u,%.1f,%lu,%u\n",
+                           "%lu,%lu,%.1f,%.1f,%.2f,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%u,%s,%u,%u,%u,%.0f,%u,%.1f,%lu,%u,%.1f,%s,%lu,%lu\n",
                            (unsigned long)seq, (unsigned long)t_ms,
                            estado_web.x_mm, estado_web.y_mm, estado_web.yaw_deg,
                            navegacion_nombre_modo(estado_web.modo),
@@ -54,7 +56,9 @@ static void enviar_trayectoria(void) {
                            (unsigned)sensores.borde,
                            (unsigned)succion_encendida(), (unsigned)succion_permitida(),
                            navegacion_velocidad(), (unsigned)sensores.choque, sensores.inclinacion,
-                           (unsigned long)sensores.imu_fallos, (unsigned)estado_web.pausada);
+                           (unsigned long)sensores.imu_fallos, (unsigned)estado_web.pausada,
+                           estado_web.rumbo_meta_deg, navegacion_nombre_rutina(estado_web.rutina),
+                           (unsigned long)sensores.imu_muestras, (unsigned long)ordenes_rechazadas);
     if (n <= 0 || (size_t)n >= sizeof(linea)) {
         return;
     }
@@ -73,10 +77,10 @@ static int valor_hex(char c) {
     return -1;
 }
 
-/* Revisa "carga*XX" y ejecuta la orden; cualquier falla descarta la trama entera. */
-static void ejecutar_trama(void) {
+/* Revisa "carga*XX" y ejecuta la orden; false si algo falla y la trama se descarta entera. */
+static bool ejecutar_trama(void) {
     if (n_trama < 4u || trama[n_trama - 3u] != '*') {
-        return;
+        return false;
     }
     const uint32_t n_carga = n_trama - 3u;
     uint8_t suma = 0u;
@@ -86,41 +90,53 @@ static void ejecutar_trama(void) {
     const int alto = valor_hex(trama[n_trama - 2u]);
     const int bajo = valor_hex(trama[n_trama - 1u]);
     if (alto < 0 || bajo < 0 || suma != (uint8_t)(alto * 16 + bajo)) {
-        return;
+        return false;
     }
     if (n_carga == 1u && memchr(ORDENES, trama[0], sizeof(ORDENES) - 1u) != NULL) {
         if (al_recibir_orden != NULL) {
             al_recibir_orden(trama[0]);
         }
-        return;
+        return true;
     }
     if (trama[0] != 'M' || n_carga < 3u) {
-        return;
+        return false;
     }
     uint32_t rpm = 0u;
     for (uint32_t i = 1u; i < n_carga; i++) {
         if (trama[i] < '0' || trama[i] > '9') {
-            return;
+            return false;
         }
         rpm = rpm * 10u + (uint32_t)(trama[i] - '0');
     }
     if (al_recibir_velocidad != NULL) {
         al_recibir_velocidad((float)rpm);
     }
+    return true;
+}
+
+/* Abandona la trama a medias, si habia una, y la cuenta como rechazada. */
+static void descartar_trama(void) {
+    if (en_trama) {
+        ordenes_rechazadas++;
+    }
+    en_trama = false;
 }
 
 /* Junta los bytes entre # y fin de linea; # reinicia la trama y si sobran bytes se descarta. */
 static void leer_caracter(char c) {
     if (c == '#') {
+        descartar_trama();
         en_trama = true;
         n_trama = 0u;
     } else if (!en_trama) {
         return;
     } else if (c == '\n') {
         en_trama = false;
-        ejecutar_trama();
+        if (!ejecutar_trama()) {
+            ordenes_rechazadas++;
+        }
     } else if (n_trama >= TRAMA_MAX) {
-        en_trama = false;
+        descartar_trama();
     } else {
         trama[n_trama++] = c;
     }
@@ -162,7 +178,7 @@ void wifi_atender(void) {
     while (uart_is_readable(UART_ESP)) {
         const uint32_t dato = uart_get_hw(UART_ESP)->dr;
         if (dato & UART_ERRORES) {
-            en_trama = false;   /* byte con error de trama, paridad, break o desborde */
+            descartar_trama();   /* byte con error de trama, paridad, break o desborde */
         } else {
             leer_caracter((char)(dato & 0xFFu));
         }

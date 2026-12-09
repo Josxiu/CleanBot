@@ -24,6 +24,7 @@ typedef struct {
     uint8_t  choque;         /* 1 parachoques izquierdo, 2 derecho, 3 ambos */
     float    inclinacion;    /* mayor de |roll| y |pitch| en grados */
     uint32_t imu_fallos;     /* lecturas del IMU abortadas desde el arranque */
+    uint32_t imu_muestras;   /* lecturas buenas del IMU: si no sube, la IMU no esta leyendo */
 } wifi_sensores_t;
 
 void wifi_actualizar_sensores(const wifi_sensores_t *s);

@@ -11,13 +11,6 @@
 #include <string.h>
 
 typedef enum {
-    RUTINA_NINGUNA = 0,
-    RUTINA_RECTA,
-    RUTINA_ZIGZAG,
-    RUTINA_REBOTE
-} rutina_t;
-
-typedef enum {
     ZZ_CARRIL = 0,
     ZZ_GIRO_1,
     ZZ_PASO,
@@ -917,6 +910,8 @@ void navegacion_atender(void) {
 
 void navegacion_obtener_estado(navegacion_estado_t *out) {
     *out = est;
+    out->rumbo_meta_deg = rumbo_meta_deg;
+    out->rutina = (rutina != RUTINA_NINGUNA) ? rutina : rutina_pausada;
 }
 
 bool navegacion_andando(modo_t m) {
@@ -952,5 +947,14 @@ const char *navegacion_nombre_alerta(alerta_t a) {
         case ALERTA_GIRO:           return "giro sin avance";
         case ALERTA_ENCODER:        return "encoder invertido";
         default:                    return "desconocida";
+    }
+}
+
+const char *navegacion_nombre_rutina(rutina_t r) {
+    switch (r) {
+        case RUTINA_RECTA:  return "recta";
+        case RUTINA_ZIGZAG: return "zigzag";
+        case RUTINA_REBOTE: return "rebote";
+        default:            return "ninguna";
     }
 }

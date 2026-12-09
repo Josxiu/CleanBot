@@ -100,7 +100,8 @@ static void informar_sensores(void) {
         .choque = (uint8_t)((boton_esta_presionado(&choque_izq) ? 1u : 0u)
                             | (boton_esta_presionado(&choque_der) ? 2u : 0u)),
         .inclinacion = fmaxf(fabsf(imu.roll), fabsf(imu.pitch)),
-        .imu_fallos = imu.fallos
+        .imu_fallos = imu.fallos,
+        .imu_muestras = imu.muestras
     };
     wifi_actualizar_sensores(&s);
 }
@@ -119,14 +120,17 @@ static void paso_control(void) {
 static void imprimir_telemetria(void) {
     navegacion_estado_t est;
     navegacion_obtener_estado(&est);
+    imu_estado_t imu;
+    imu_obtener_estado(&imu);
     const uint32_t t_ms = ticks_5ms * PERIODO_BASE_MS;
 
-    printf("%lu,%.1f,%.1f,%.2f,%s,%s,%u,%s,%u,%u\n",
+    printf("%lu,%.1f,%.1f,%.2f,%s,%s,%u,%s,%u,%u,%.1f,%lu\n",
            (unsigned long)t_ms, est.x_mm, est.y_mm, est.yaw_deg,
            navegacion_nombre_modo(est.modo),
            navegacion_nombre_alerta(est.alerta),
            (unsigned)est.distancia_mm, obstaculo_nombre(est.estado_tof),
-           (unsigned)borde_lado_actual(), (unsigned)succion_encendida());
+           (unsigned)borde_lado_actual(), (unsigned)succion_encendida(),
+           est.rumbo_meta_deg, (unsigned long)imu.muestras);
 }
 
 static void iniciar(void) {
@@ -163,7 +167,7 @@ static void iniciar(void) {
     } else {
         printf("AVISO: ToF no responde, sigue sin el\n");
     }
-    printf("t_ms,x_mm,y_mm,yaw_deg,modo,alerta,tof_mm,tof,borde,succion\n");
+    printf("t_ms,x_mm,y_mm,yaw_deg,modo,alerta,tof_mm,tof,borde,succion,rumbo_meta,imu_muestras\n");
 
     traccion_habilitar(true);
     systick_configurar(clock_get_hz(clk_sys) / 1000u * PERIODO_BASE_MS);

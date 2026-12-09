@@ -3,8 +3,10 @@ ordenes remotas (limpiar, detener, velocidad, ventilador) y registro en CSV.
 
 La ESP32 puente reenvia cada 100 ms la linea de la Pico:
     seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,
-    tof_mm,tof,borde,succion,succion_permitida,vel,choque,inclinacion,imu_fallos,pausa
-(tambien se aceptan las lineas de firmwares anteriores, de 7, 13, 16, 18 o 19 campos).
+    tof_mm,tof,borde,succion,succion_permitida,vel,choque,inclinacion,imu_fallos,pausa,
+    rumbo_meta,rutina,imu_muestras,ordenes_rechazadas
+(tambien se aceptan las lineas de firmwares anteriores, de 7, 13, 16, 18, 19 o 23 campos,
+y cualquier linea de 23 campos o mas: los campos que vengan despues se ignoran).
 borde: 0 = piso, 1 = vacio a la izquierda, 2 = a la derecha, 3 = ambos (choque igual).
 La franja de sensores marca en gris los bordes y parachoques que aun no se han visto
 cambiar ("sin probar"): tocar cada parachoques y levantar el robot los deja en verde.
@@ -46,7 +48,7 @@ TONOS = {"limpiando": (AZUL, "#dbe7ff"), "aviso": (AMBAR, AMBAR_SUAVE),
 MODOS = {
     "CALIBRANDO": ("Preparando", "Calibrando sensores. No muevas el robot.", "quieto", "reloj"),
     "REPOSO": ("Listo", "Ponlo en el piso y oprime Limpiar.", "quieto", "ok"),
-    "LIMPIEZA": ("Limpiando", "Recorriendo el piso en carriles.", "limpiando", "robot"),
+    "LIMPIEZA": ("Limpiando", "Recorriendo el piso.", "limpiando", "robot"),
     "EVASION": ("Esquivando", "Encontró un obstáculo y busca otro camino.", "aviso", "aviso"),
     "ESPERA_TOF": ("Revisando el camino", "Espera una lectura del sensor de distancia.", "aviso", "reloj"),
     "BORDE": ("Borde detectado", "Hay un escalón o vacío. Se aleja de él.", "aviso", "aviso"),
@@ -64,6 +66,9 @@ ALERTAS = {
     "giro sin avance": "Gira sin avanzar. Revisa las ruedas.",
     "encoder invertido": "Falla en el sensor de un motor.",
 }
+RUTINAS = {"rebote": "Avanza y gira al encontrar un obstáculo.",
+           "zigzag": "Recorre el piso en carriles.",
+           "recta": "Avanza en línea recta."}
 ACTIVOS = ("LIMPIEZA", "EVASION", "ESPERA_TOF", "BORDE", "CHOQUE")
 FALLAS = ("SEGURIDAD", "DEPOSITO_LLENO")          # Continuar manda R (restablecer)
 EVENTOS = {"EVASION": "Obstáculo", "BORDE": "Borde", "CHOQUE": "Choque"}   # marcas en el mapa
@@ -77,7 +82,8 @@ PUERTO_HOLA = 5006        # la ESP escucha aqui el aviso de que el PC esta conec
 CARPETA_DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos")
 COLUMNAS = ["seq", "t_ms", "x_mm", "y_mm", "yaw_deg", "modo", "alerta",
             "meta_a", "rpm_a", "meta_b", "rpm_b", "pwm_a", "pwm_b", "tof_mm", "tof", "borde",
-            "succion", "succion_permitida", "vel", "choque", "inclinacion", "imu_fallos", "pausa"]
+            "succion", "succion_permitida", "vel", "choque", "inclinacion", "imu_fallos", "pausa",
+            "rumbo_meta", "rutina", "imu_muestras", "ordenes_rechazadas"]
 
 # Se liberan las teclas que matplotlib usa por defecto (l = escala log, r = vista inicial...)
 for _clave, _tecla in (("keymap.yscale", "l"), ("keymap.home", "r"), ("keymap.forward", "v"),
@@ -92,7 +98,7 @@ plt.rcParams.update({"font.family": ["Segoe UI", "DejaVu Sans"], "font.size": 10
 def parsear(linea):
     """Convierte una linea CSV en dict; devuelve None si viene mal formada."""
     partes = linea.strip().split(",")
-    if len(partes) not in (7, 13, 16, 18, 19, 23):
+    if len(partes) not in (7, 13, 16, 18, 19) and len(partes) < 23:
         return None
     try:
         m = {"seq": int(partes[0]), "t_ms": int(partes[1]), "x": float(partes[2]),
@@ -109,6 +115,9 @@ def parsear(linea):
         if len(partes) >= 23:
             m["choque"], m["incl"] = int(partes[19]), float(partes[20])
             m["imu_fallos"], m["pausa"] = int(partes[21]), int(partes[22])
+        if len(partes) >= 27:
+            m["rumbo_meta"], m["rutina"] = float(partes[23]), partes[24]
+            m["imu_muestras"], m["ordenes_rechazadas"] = int(partes[25]), int(partes[26])
         return m
     except ValueError:
         return None
@@ -389,7 +398,8 @@ def main():
                 for d in serie.values():
                     d.popleft()
         for k in ("tof_mm", "tof", "borde", "succion", "succion_permitida", "vel",
-                  "choque", "incl", "imu_fallos", "pausa"):
+                  "choque", "incl", "imu_fallos", "pausa",
+                  "rumbo_meta", "rutina", "imu_muestras", "ordenes_rechazadas"):
             if k in m:
                 fila.append(m[k])
         escritor.writerow(fila)
@@ -413,6 +423,9 @@ def main():
             titulo, mensaje, tono, icono = "Sin conexión", "No llegan datos del robot.", "quieto", "error"
         else:
             titulo, mensaje, tono, icono = MODOS.get(m["modo"], (m["modo"], "", "quieto", "robot"))
+            if m["modo"] == "LIMPIEZA" and m.get("rutina") in RUTINAS:
+                titulo = f"{titulo} · {m['rutina']}"
+                mensaje = f"{RUTINAS[m['rutina']]} Rumbo {m['yaw']:.0f}°, meta {m['rumbo_meta']:.0f}°."
             if m["alerta"] != "ninguna" and m["alerta"] in ALERTAS:
                 mensaje = ALERTAS[m["alerta"]]
         t_titulo.set_text(titulo)

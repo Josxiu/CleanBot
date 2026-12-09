@@ -2,7 +2,8 @@
 #
 # La Pico manda cada 100 ms por su UART una linea:
 #   seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,tof_mm,tof,borde,succion,succion_permitida,vel,
-#   choque,inclinacion,imu_fallos,pausa
+#   choque,inclinacion,imu_fallos,pausa,rumbo_meta,rutina,imu_muestras,ordenes_rechazadas
+# (la pagina lee los campos que vengan: tambien sirve con lineas de firmwares anteriores)
 # La ESP la reenvia por UDP al puerto 5005, donde la recibe trayectoria_udp.py. El visor
 # manda "hola" cada segundo al puerto 5006: mientras llegue, la ESP le envia directo al PC
 # (con reintentos del Wi-Fi); si no, envia en difusion a toda la red.
@@ -189,6 +190,8 @@ def estado_json():
             e.update(vel=float(c[18]))
         if len(c) >= 23:
             e.update(choque=int(c[19]), incl=float(c[20]), imu_fallos=int(c[21]), pausa=int(c[22]))
+        if len(c) >= 27:
+            e.update(rumbo_meta=float(c[23]), rutina=c[24], imu_muestras=int(c[25]), rechazadas=int(c[26]))
     except ValueError:
         pass
     return json.dumps(e).encode()
