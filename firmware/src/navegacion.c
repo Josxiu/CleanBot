@@ -474,6 +474,10 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
     est.distancia_mm = t->mm;
     est.tof_valida = t->valida;
     est.permiso_tof = t->permiso;
+    if (est.modo == MODO_SEGURIDAD || est.modo == MODO_DEPOSITO_LLENO) {
+        traccion_detener();                     /* inclinarlo para vaciarlo no borra la pausa */
+        return;
+    }
     if (imu_hay_vuelco()) {
         navegacion_fallo(ALERTA_VUELCO);
         return;
@@ -488,10 +492,6 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
     }
     if (t->estado == TOF_FALLO) {
         desactivar_tof();
-        return;
-    }
-    if (est.modo == MODO_SEGURIDAD || est.modo == MODO_DEPOSITO_LLENO) {
-        traccion_detener();
         return;
     }
     if (est.modo == MODO_ESPERA_TOF) {
