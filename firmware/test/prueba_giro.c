@@ -1,4 +1,6 @@
-/* Prueba en placa: giro en el sitio controlado solo por encoders; la IMU se lee para comparar. */
+/* Prueba en placa (T3): giros +720, -720 y 4 x +90 a 25 RPM y VEL_GIRO_RPM (con zona lenta).
+ * Controlado por encoders; la IMU y el PWM pico se registran para comparar. */
+#include <math.h>
 #include <stdio.h>
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
@@ -9,10 +11,27 @@
 #include "systick.h"
 #include "traccion.h"
 
-static const float giros[] = { 90.0f, -90.0f };   /* + izquierda, - derecha */
+typedef struct {
+    float grados;       /* + izquierda, - derecha */
+    float vel_rpm;
+} ensayo_giro_t;
+
+static const ensayo_giro_t giros[] = {
+    {  720.0f, 25.0f },
+    { -720.0f, 25.0f },
+    {   90.0f, 25.0f },
+    {   90.0f, 25.0f },
+    {   90.0f, 25.0f },
+    {   90.0f, 25.0f },
+    {  720.0f, VEL_GIRO_RPM },
+    { -720.0f, VEL_GIRO_RPM },
+    {   90.0f, VEL_GIRO_RPM },
+    {   90.0f, VEL_GIRO_RPM },
+    {   90.0f, VEL_GIRO_RPM },
+    {   90.0f, VEL_GIRO_RPM }
+};
 #define N_GIROS         (sizeof(giros) / sizeof(giros[0]))
 #define PAUSA_MS        3000u       /* quieto entre giros */
-#define VEL_RPM         25.0f       /* lento para frenar cerca del angulo pedido */
 #define ESPERA_MS       6000u       /* tiempo para soltar el robot (y calibrar la IMU) */
 #define FRENADO_MS      1500u       /* sigue midiendo tras frenar */
 #define TICKS_CONTROL   (CONTROL_PERIODO_MS / PERIODO_BASE_MS)
@@ -34,6 +53,8 @@ static uint32_t inicio_fase_ms = 0u;
 static float giro_enc_deg = 0.0f;   /* giro por diferencia de encoders */
 static float giro_imu_deg = 0.0f;   /* giro medido por el giroscopio (solo para comparar) */
 static float giro_al_frenar = 0.0f;
+static float pwm_pico_a = 0.0f;
+static float pwm_pico_b = 0.0f;
 static uint32_t i_giro = 0u;
 
 /* ISR del SysTick (cada 5 ms): solo cuenta y levanta bandera. */
@@ -72,7 +93,8 @@ static void paso_control(void) {
     traccion_obtener_estado(&tr);
     giro_enc_deg += (tr.ds_b - tr.ds_a) / ANCHO_MM * GRADOS_POR_RAD;
     giro_imu_deg += imu_tomar_delta_yaw(NULL);
-    const float meta = giros[(i_giro < N_GIROS) ? i_giro : 0u];
+    const ensayo_giro_t g = giros[(i_giro < N_GIROS) ? i_giro : 0u];
+    const float meta = g.grados;
     const float dir = (meta > 0.0f) ? 1.0f : -1.0f;
 
     switch (fase) {
@@ -80,31 +102,48 @@ static void paso_control(void) {
             if (ahora_ms() - inicio_fase_ms >= ((i_giro == 0u) ? ESPERA_MS : PAUSA_MS)) {
                 giro_enc_deg = 0.0f;
                 giro_imu_deg = 0.0f;
-                traccion_fijar_metas(-dir * VEL_RPM, dir * VEL_RPM);
-                printf("Gira %.0f grados a la %s (ANCHO_MM %.0f, %.0f RPM)\n", meta,
-                       (meta > 0.0f) ? "izquierda" : "derecha", ANCHO_MM, VEL_RPM);
+                giro_al_frenar = 0.0f;
+                pwm_pico_a = 0.0f;
+                pwm_pico_b = 0.0f;
+                traccion_limpiar_atasco();
+                traccion_fijar_metas(-dir * g.vel_rpm, dir * g.vel_rpm);
+                printf("[%lu/%lu] Gira %.0f grados a la %s (ANCHO_MM %.0f, %.0f RPM, fino %.0f RPM en %.0f deg)\n",
+                       (unsigned long)(i_giro + 1u), (unsigned long)N_GIROS, meta,
+                       (meta > 0.0f) ? "izquierda" : "derecha", ANCHO_MM, g.vel_rpm,
+                       VEL_GIRO_FINO_RPM, GIRO_ZONA_LENTA_DEG);
                 cambiar_fase(FASE_GIRO);
             }
             break;
 
-        case FASE_GIRO:
+        case FASE_GIRO: {
+            pwm_pico_a = fmaxf(pwm_pico_a, fabsf(tr.pwm_a));
+            pwm_pico_b = fmaxf(pwm_pico_b, fabsf(tr.pwm_b));
+            const float restante = dir * (meta - giro_enc_deg);
             if (tr.atasco) {
                 traccion_detener();
+                giro_al_frenar = giro_enc_deg;
                 printf("Atasco: frena\n");
                 cambiar_fase(FASE_FRENADO);
-            } else if (dir * giro_enc_deg >= dir * meta) {
+            } else if (restante <= GIRO_TOLERANCIA_DEG) {
                 traccion_detener();
                 giro_al_frenar = giro_enc_deg;
                 gpio_put(GP_BUZZER, 1);
                 cambiar_fase(FASE_FRENADO);
+            } else {
+                const float rpm = (restante <= GIRO_ZONA_LENTA_DEG && g.vel_rpm > VEL_GIRO_FINO_RPM)
+                                ? VEL_GIRO_FINO_RPM : g.vel_rpm;
+                traccion_fijar_metas(-dir * rpm, dir * rpm);
             }
             break;
+        }
 
         case FASE_FRENADO:
             if (ahora_ms() - inicio_fase_ms >= FRENADO_MS) {
                 gpio_put(GP_BUZZER, 0);
-                printf("RESULTADO: encoders %.1f grados (al frenar %.1f), IMU %.1f grados."
-                       " Mira cuanto giro de verdad.\n", giro_enc_deg, giro_al_frenar, giro_imu_deg);
+                printf("RESULTADO [%lu/%lu] %.0f deg @ %.0f RPM: encoders=%.1f (al frenar %.1f), "
+                       "IMU=%.1f, PWM_pico=(%.0f%%,%.0f%%)\n",
+                       (unsigned long)(i_giro + 1u), (unsigned long)N_GIROS, meta, g.vel_rpm,
+                       giro_enc_deg, giro_al_frenar, giro_imu_deg, pwm_pico_a, pwm_pico_b);
                 i_giro++;
                 cambiar_fase((i_giro < N_GIROS) ? FASE_ESPERA : FASE_FIN);
             }

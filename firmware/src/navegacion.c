@@ -69,47 +69,61 @@ static float vel_avance(void) {
     return vel_avance_rpm;
 }
 
-/* Vigilancia del giro en curso: objetivo, menor error alcanzado y pasos sin acercarse. */
+typedef enum {
+    GIRO_EN_CURSO = 0,
+    GIRO_LISTO,
+    GIRO_TRABADO,
+    GIRO_OPUESTO
+} giro_resultado_t;
+
+/* Vigilancia del giro en curso: objetivo, avance acumulado y pasos sin progresar. */
 static float giro_objetivo = 0.0f;
-static float giro_mejor_error = 0.0f;   /* menor error alcanzado */
-static float giro_error_ref = 0.0f;     /* error al ultimo progreso de GIRO_PROGRESO_DEG */
+static float giro_avance_deg = 0.0f;
 static uint32_t giro_pasos_sin_progreso = 0u;
 static bool giro_vigilado = false;
 
-/* Gira en el sitio hacia rumbo_meta_deg; retorna true cuando llega dentro de tolerancia.
- * Si no se acerca al objetivo en GIRO_PROGRESO_MS o se aleja de el, pasa a seguridad. */
-static bool comandar_giro(void) {
+static void reiniciar_giro(void) {
+    giro_vigilado = false;
+    giro_objetivo = 0.0f;
+    giro_avance_deg = 0.0f;
+    giro_pasos_sin_progreso = 0u;
+}
+
+/* Unico control de giro (rebote, borde, choque, zigzag y evasion), con zona lenta al final.
+ * d_yaw_vigilancia es del giroscopio si la IMU esta sana; si no, de los encoders. */
+static giro_resultado_t comandar_giro(float d_yaw_vigilancia) {
     const float error_deg = rumbo_meta_deg - est.yaw_deg;
-    if (fabsf(error_deg) <= GIRO_TOLERANCIA_DEG) {
-        traccion_detener();
-        giro_vigilado = false;
-        return true;
-    }
     const float error_abs = fabsf(error_deg);
+    if (error_abs <= GIRO_TOLERANCIA_DEG) {
+        traccion_detener();
+        reiniciar_giro();
+        return GIRO_LISTO;
+    }
+    const float dir = (error_deg > 0.0f) ? 1.0f : -1.0f;
     if (!giro_vigilado || rumbo_meta_deg != giro_objetivo) {
         giro_vigilado = true;                   /* giro nuevo: empieza la vigilancia */
         giro_objetivo = rumbo_meta_deg;
-        giro_mejor_error = error_abs;
-        giro_error_ref = error_abs;
+        giro_avance_deg = 0.0f;
         giro_pasos_sin_progreso = 0u;
-    } else if (error_abs > giro_mejor_error + GIRO_SIGNO_OPUESTO_DEG) {
-        giro_vigilado = false;
-        navegacion_fallo(ALERTA_GIRO);          /* gira hacia el lado contrario */
-        return false;
     } else {
-        giro_mejor_error = fminf(giro_mejor_error, error_abs);
-        if (error_abs <= giro_error_ref - GIRO_PROGRESO_DEG) {
-            giro_error_ref = error_abs;         /* se acerco lo suficiente: reinicia el plazo */
+        giro_avance_deg += dir * d_yaw_vigilancia;
+        if (giro_avance_deg <= -GIRO_SIGNO_OPUESTO_DEG) {
+            traccion_detener();
+            reiniciar_giro();
+            return GIRO_OPUESTO;                /* gira hacia el lado contrario */
+        }
+        if (giro_avance_deg >= GIRO_PROGRESO_DEG) {
+            giro_avance_deg = 0.0f;             /* avanzo lo suficiente: reinicia el plazo */
             giro_pasos_sin_progreso = 0u;
-        } else if (++giro_pasos_sin_progreso * CONTROL_PERIODO_MS >= GIRO_PROGRESO_MS) {
-            giro_vigilado = false;
-            navegacion_fallo(ALERTA_GIRO);      /* no avanza: trabado o patinando */
-            return false;
+        } else if (++giro_pasos_sin_progreso * CONTROL_PERIODO_MS >= GIRO_TRABADO_MS) {
+            traccion_detener();
+            reiniciar_giro();
+            return GIRO_TRABADO;                /* no gira: trabado o patinando */
         }
     }
-    const float dir = (error_deg > 0.0f) ? 1.0f : -1.0f;
-    traccion_fijar_metas(-dir * VEL_GIRO_RPM, dir * VEL_GIRO_RPM);
-    return false;
+    const float rpm = (error_abs <= GIRO_ZONA_LENTA_DEG) ? VEL_GIRO_FINO_RPM : VEL_GIRO_RPM;
+    traccion_fijar_metas(-dir * rpm, dir * rpm);
+    return GIRO_EN_CURSO;
 }
 
 /* Filtro de Kalman 1D en grados (prediccion: giroscopio Z; actualizacion: encoders).
@@ -147,6 +161,7 @@ static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg
 /* Supervisión rápida: la parada no espera el periodo de control de 50 ms. */
 void navegacion_fallo(alerta_t alerta) {
     traccion_detener();
+    reiniciar_giro();
     rutina = RUTINA_NINGUNA;
     if (est.modo != MODO_SEGURIDAD) {
         est.alerta = alerta;
@@ -169,14 +184,14 @@ void navegacion_activar_tof(void) {
 
 static void comenzar_evasion(void) {
     traccion_detener();
+    reiniciar_giro();
     evasion_iniciar(&ev, est.yaw_deg, zz_sentido_giro, ahora_tof);
     est.fase_evasion = ev.fase;
     est.modo = MODO_EVASION;
 }
 
-static void atender_evasion(float ds) {
-    const evasion_accion_t accion = evasion_atender(&ev, &ultimo_tof,
-                                                    est.yaw_deg, ds, ahora_tof);
+static void atender_evasion(float ds, bool paso_control, float d_yaw_giro) {
+    const evasion_accion_t accion = evasion_atender(&ev, &ultimo_tof, ds, ahora_tof);
     est.fase_evasion = ev.fase;
     if (ev.fase == EV_ABORTO) {
         navegacion_fallo(ALERTA_EVASION);
@@ -184,6 +199,7 @@ static void atender_evasion(float ds) {
     }
     if (ev.fase == EV_FIN) {
         traccion_detener();
+        reiniciar_giro();
         rumbo_meta_deg = ev.rumbo_objetivo;
         zz_sentido_giro = -ev.sentido;
         zz_fase = ZZ_CARRIL;
@@ -192,25 +208,33 @@ static void atender_evasion(float ds) {
         return;
     }
     switch (accion) {
-        case EV_GIRAR: {
-            const float error = ev.rumbo_objetivo - est.yaw_deg;
-            const float rpm = fabsf(error) < 15.0f ? VEL_EVASION_FINO_RPM : VEL_EVASION_GIRO_RPM;
-            const float dir = error > 0.0f ? 1.0f : -1.0f;
-            traccion_fijar_metas(-dir * rpm, dir * rpm);
+        case EV_GIRAR:
+            rumbo_meta_deg = ev.rumbo_objetivo;
+            if (paso_control) {
+                const giro_resultado_t res = comandar_giro(d_yaw_giro);
+                if (res == GIRO_LISTO) {
+                    evasion_giro_terminado(&ev, &ultimo_tof, ahora_tof);
+                    est.fase_evasion = ev.fase;
+                } else if (res != GIRO_EN_CURSO) {
+                    navegacion_fallo(ALERTA_GIRO);
+                }
+            }
             break;
-        }
         case EV_AVANZAR:
-            /* No hay traslación lateral si se pierde el permiso frontal. */
+            reiniciar_giro();
+            /* No hay traslacion lateral si se pierde el permiso frontal. */
             if (!ultimo_tof.permiso) {
                 navegacion_fallo(ALERTA_TOF);
-            }
-            else {
+            } else {
                 const float v = (ultimo_tof.estado == TOF_SIN_RETORNO)
                               ? fminf(VEL_EVASION_PASO_RPM, VEL_SIN_RETORNO_RPM) : VEL_EVASION_PASO_RPM;
                 traccion_fijar_metas(v, v);
             }
             break;
-        default: traccion_detener(); break;
+        default:
+            reiniciar_giro();
+            traccion_detener();
+            break;
     }
 }
 
@@ -221,6 +245,7 @@ static void desactivar_tof(void) {
     est.alerta = ALERTA_TOF;
     if (est.modo == MODO_EVASION || est.modo == MODO_ESPERA_TOF) {
         traccion_detener();
+        reiniciar_giro();
         ev.fase = EV_INACTIVA;
         est.fase_evasion = EV_INACTIVA;
         zz_fase = ZZ_CARRIL;
@@ -256,10 +281,11 @@ static float azar(void) {
     return (float)(rb_semilla >> 8) / 16777216.0f;
 }
 
-/* Obstaculo confirmado: elige el giro (azar, reintento o escape) y retrocede antes de girar.
- * Nunca retrocede mas de lo que avanzo desde el ultimo giro: atras no hay sensores de borde. */
-static void rebote_obstaculo(void) {
+/* Obstaculo o bloqueo de giro: elige otro giro (azar, reintento o escape) y retrocede antes de girar.
+ * Ante obstaculo ToF nunca retrocede mas de lo avanzado; ante giro trabado retrocede REBOTE_RETROCESO_MM. */
+static void rebote_obstaculo(bool por_giro_trabado) {
     traccion_detener();
+    reiniciar_giro();
     float retro = REBOTE_RETROCESO_MM;
     if (++rb_giros_seguidos > REBOTE_GIROS_ESCAPE) {
         if (++rb_escapes > REBOTE_MAX_ESCAPES) {
@@ -276,9 +302,12 @@ static void rebote_obstaculo(void) {
         rb_sentido = (azar() < 0.5f) ? 1.0f : -1.0f;
         rb_giro_deg = rb_sentido * (REBOTE_GIRO_MIN_DEG + azar() * (REBOTE_GIRO_MAX_DEG - REBOTE_GIRO_MIN_DEG));
     } else {
-        rb_giro_deg = rb_sentido * REBOTE_GIRO_REINTENTO_DEG;   /* sigue bloqueado: un poco mas al mismo lado */
+        if (por_giro_trabado) {
+            rb_sentido = -rb_sentido;           /* trabado hacia ese lado: intenta girar al contrario */
+        }
+        rb_giro_deg = rb_sentido * REBOTE_GIRO_REINTENTO_DEG;   /* sigue bloqueado: un poco mas */
     }
-    rb_retro_meta_mm = fminf(retro, rb_avance_mm);
+    rb_retro_meta_mm = por_giro_trabado ? REBOTE_RETROCESO_MM : fminf(retro, rb_avance_mm);
     rb_retro_mm = 0.0f;
     rb_espera_ms = 0u;
     rb_avance_mm = 0.0f;
@@ -289,8 +318,9 @@ static void rebote_obstaculo(void) {
 /* Sin permiso del ToF: obstaculo real gira; lectura invalida suelta solo espera. */
 static void rebote_sin_permiso(void) {
     traccion_detener();
+    reiniciar_giro();
     if (ultimo_tof.estado == TOF_OBSTACULO) {
-        rebote_obstaculo();
+        rebote_obstaculo(false);
     } else {
         rb_espera_ms = 0u;
         rb_fase = RB_DUDA;
@@ -298,7 +328,7 @@ static void rebote_sin_permiso(void) {
 }
 
 /* Un paso (50 ms) del rebote. Girar en el sitio no necesita permiso del ToF; avanzar si. */
-static void ejecutar_rebote(float ds_paso) {
+static void ejecutar_rebote(float ds_paso, float d_yaw_giro) {
     switch (rb_fase) {
         case RB_DUDA:
             traccion_detener();
@@ -306,7 +336,7 @@ static void ejecutar_rebote(float ds_paso) {
             if (ultimo_tof.permiso) {
                 rb_fase = RB_AVANCE;
             } else if (ultimo_tof.estado == TOF_OBSTACULO || rb_espera_ms >= REBOTE_DUDA_MS) {
-                rebote_obstaculo();             /* obstaculo real o lecturas malas seguidas */
+                rebote_obstaculo(false);        /* obstaculo real o lecturas malas seguidas */
             }
             break;
 
@@ -317,6 +347,7 @@ static void ejecutar_rebote(float ds_paso) {
             }
             if (rb_retro_mm >= rb_retro_meta_mm || rb_espera_ms >= REBOTE_RETRO_MAX_MS) {
                 traccion_detener();
+                reiniciar_giro();
                 rumbo_meta_deg = est.yaw_deg + rb_giro_deg;
                 rb_fase = RB_GIRO;
             } else {
@@ -324,12 +355,18 @@ static void ejecutar_rebote(float ds_paso) {
             }
             break;
 
-        case RB_GIRO:
-            if (comandar_giro()) {
+        case RB_GIRO: {
+            const giro_resultado_t res = comandar_giro(d_yaw_giro);
+            if (res == GIRO_LISTO) {
                 rb_fase = RB_ESPERA;
                 rb_espera_ms = 0u;
+            } else if (res == GIRO_TRABADO) {
+                rebote_obstaculo(true);         /* trabado: retrocede y gira de nuevo (cuenta para escape) */
+            } else if (res == GIRO_OPUESTO) {
+                navegacion_fallo(ALERTA_GIRO);
             }
             break;
+        }
 
         case RB_ESPERA:
             traccion_detener();
@@ -395,7 +432,7 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
         return;
     }
     if (est.modo == MODO_EVASION) {
-        atender_evasion(0.0f);
+        atender_evasion(0.0f, false, 0.0f);
         return;
     }
     if (est.modo == MODO_ESPERA_TOF) {
@@ -425,6 +462,7 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
     if (t->estado == TOF_OBSTACULO && t->valida && t->edad_ms < 100u) {
         comenzar_evasion();
     } else {
+        reiniciar_giro();
         est.modo = MODO_ESPERA_TOF;
         inicio_espera = ahora_us;
     }
@@ -463,6 +501,7 @@ static bool en_retirada(void) {
 /* Frena de inmediato, mantiene el rumbo actual y retrocede; el giro se decide al terminar. */
 static void iniciar_retirada(bool choque, unsigned lado) {
     traccion_detener();
+    reiniciar_giro();
     if (++bd_seguidas > BORDE_MAX_EVASIONES) {
         navegacion_fallo(choque ? ALERTA_CHOQUE : ALERTA_BORDE);
         return;
@@ -499,6 +538,7 @@ static float giro_retirada(void) {
 
 /* En zigzag el vacio hace de pared: termina el carril y el patron sigue su curso. */
 static void reanudar_zigzag_tras_vacio(void) {
+    reiniciar_giro();
     est.modo = MODO_LIMPIEZA;
     if (usar_tof) {
         comenzar_evasion();                     /* mismo cambio de carril que ante un obstaculo */
@@ -517,7 +557,7 @@ static void reanudar_zigzag_tras_vacio(void) {
 }
 
 /* Un paso (50 ms) de la retirada: retroceder hasta ver piso y luego girar alejandose. */
-static void ejecutar_retirada(float ds_paso) {
+static void ejecutar_retirada(float ds_paso, float d_yaw_giro) {
     bd_tiempo_ms += CONTROL_PERIODO_MS;
     if (bd_tiempo_ms >= BORDE_EVASION_TIMEOUT_MS) {
         navegacion_fallo(bd_choque ? ALERTA_CHOQUE : ALERTA_BORDE);
@@ -537,6 +577,7 @@ static void ejecutar_retirada(float ds_paso) {
             if (rutina == RUTINA_ZIGZAG) {
                 reanudar_zigzag_tras_vacio();
             } else {
+                reiniciar_giro();
                 rumbo_meta_deg = est.yaw_deg + giro_retirada();
                 bd_fase = BD_GIRO;
             }
@@ -551,8 +592,11 @@ static void ejecutar_retirada(float ds_paso) {
         iniciar_retirada(false, (unsigned)vacio);
         return;
     }
-    if (comandar_giro()) {
+    const giro_resultado_t res = comandar_giro(d_yaw_giro);
+    if (res == GIRO_LISTO) {
         est.modo = MODO_LIMPIEZA;               /* la rutina sigue con el nuevo rumbo */
+    } else if (res != GIRO_EN_CURSO) {
+        navegacion_fallo(ALERTA_GIRO);
     }
 }
 
@@ -588,7 +632,7 @@ void navegacion_atender_parachoques(bool izq, bool der) {
     }
 }
 
-static void ejecutar_zigzag(float ds_paso) {
+static void ejecutar_zigzag(float ds_paso, float d_yaw_giro) {
     if (usar_tof) {
         if (!ultimo_tof.permiso) {
             traccion_detener();
@@ -609,6 +653,7 @@ static void ejecutar_zigzag(float ds_paso) {
         case ZZ_CARRIL:
             tramo_recorrido_mm += fabsf(ds_paso);
             if (tramo_recorrido_mm >= CARRIL_LARGO_MM) {
+                reiniciar_giro();
                 tramo_recorrido_mm = 0.0f;
                 rumbo_meta_deg += 90.0f * (float)zz_sentido_giro;
                 zz_fase = ZZ_GIRO_1;
@@ -617,16 +662,21 @@ static void ejecutar_zigzag(float ds_paso) {
             }
             break;
 
-        case ZZ_GIRO_1:
-            if (comandar_giro()) {
+        case ZZ_GIRO_1: {
+            const giro_resultado_t res = comandar_giro(d_yaw_giro);
+            if (res == GIRO_LISTO) {
                 tramo_recorrido_mm = 0.0f;
                 zz_fase = ZZ_PASO;
+            } else if (res != GIRO_EN_CURSO) {
+                navegacion_fallo(ALERTA_GIRO);
             }
             break;
+        }
 
         case ZZ_PASO:
             tramo_recorrido_mm += fabsf(ds_paso);
             if (tramo_recorrido_mm >= CARRIL_PASO_MM) {
+                reiniciar_giro();
                 tramo_recorrido_mm = 0.0f;
                 rumbo_meta_deg += 90.0f * (float)zz_sentido_giro;
                 zz_fase = ZZ_GIRO_2;
@@ -635,13 +685,17 @@ static void ejecutar_zigzag(float ds_paso) {
             }
             break;
 
-        case ZZ_GIRO_2:
-            if (comandar_giro()) {
+        case ZZ_GIRO_2: {
+            const giro_resultado_t res = comandar_giro(d_yaw_giro);
+            if (res == GIRO_LISTO) {
                 tramo_recorrido_mm = 0.0f;
                 zz_sentido_giro = -zz_sentido_giro;
                 zz_fase = ZZ_CARRIL;
+            } else if (res != GIRO_EN_CURSO) {
+                navegacion_fallo(ALERTA_GIRO);
             }
             break;
+        }
     }
 }
 
@@ -650,6 +704,7 @@ void navegacion_iniciar(void) {
     memset(&ev, 0, sizeof(ev));
     usar_tof = false;
     reiniciar_borde();
+    reiniciar_giro();
     est.modo = MODO_CALIBRANDO;
     est.alerta = ALERTA_NINGUNA;
     est.kalman_p = 1.0f;
@@ -673,6 +728,7 @@ void navegacion_iniciar_recta(float distancia_mm) {
     }
     navegacion_reiniciar_pose();
     reiniciar_borde();
+    reiniciar_giro();
     rutina = RUTINA_RECTA;
     rutina_pausada = RUTINA_NINGUNA;
     est.pausada = false;
@@ -688,6 +744,7 @@ void navegacion_iniciar_zigzag(void) {
     }
     navegacion_reiniciar_pose();
     reiniciar_borde();
+    reiniciar_giro();
     rutina = RUTINA_ZIGZAG;
     rutina_pausada = RUTINA_NINGUNA;
     est.pausada = false;
@@ -710,6 +767,7 @@ void navegacion_iniciar_rebote(void) {
     }
     navegacion_reiniciar_pose();
     reiniciar_borde();
+    reiniciar_giro();
     rutina = RUTINA_REBOTE;
     rutina_pausada = RUTINA_NINGUNA;
     est.pausada = false;
@@ -794,7 +852,7 @@ void navegacion_continuar(void) {
         return;
     }
     reiniciar_borde();
-    giro_vigilado = false;              /* un giro retomado empieza su plazo de progreso de nuevo */
+    reiniciar_giro();                   /* un giro retomado empieza su plazo de progreso de nuevo */
     rutina = rutina_pausada;            /* fase, tramo y rumbo meta siguen como los dejo D */
     rutina_pausada = RUTINA_NINGUNA;
     est.pausada = false;
@@ -833,6 +891,7 @@ void navegacion_detener(void) {
     traccion_detener();
     rutina = RUTINA_NINGUNA;
     reiniciar_borde();
+    reiniciar_giro();
     if (est.modo == MODO_LIMPIEZA || est.modo == MODO_EVASION || est.modo == MODO_ESPERA_TOF ||
         en_retirada()) {
         est.modo = MODO_REPOSO;
@@ -845,6 +904,7 @@ void navegacion_detener(void) {
  * (inclinado, rueda trabada), la supervision la vuelve a detectar. */
 void navegacion_restablecer(void) {
     traccion_detener();
+    reiniciar_giro();
     imu_limpiar_vuelco();
     traccion_limpiar_atasco();
     tiempo_operacion_ms = 0u;
@@ -864,7 +924,6 @@ void navegacion_restablecer(void) {
     reiniciar_borde();
     ev.fase = EV_INACTIVA;
     est.fase_evasion = EV_INACTIVA;
-    giro_vigilado = false;
     est.modo = imu_calibrada() ? MODO_REPOSO : MODO_CALIBRANDO;
 }
 
@@ -901,6 +960,7 @@ void navegacion_atender(void) {
     /* Protecciones prioritarias: vuelco (> 45 grados) y atasco (< 1 s, RF-06). */
     if (imu_hay_vuelco()) {
         traccion_detener();
+        reiniciar_giro();
         rutina = RUTINA_NINGUNA;
         est.modo = MODO_SEGURIDAD;
         est.alerta = ALERTA_VUELCO;
@@ -908,6 +968,7 @@ void navegacion_atender(void) {
     }
     if (traccion_hay_atasco()) {
         traccion_detener();
+        reiniciar_giro();
         rutina = RUTINA_NINGUNA;
         est.modo = MODO_SEGURIDAD;
         est.alerta = ALERTA_ATASCO;
@@ -922,8 +983,10 @@ void navegacion_atender(void) {
         return;
     }
 
+    const float yaw_previo = est.yaw_deg;
     const bool imu_sana = frescas >= IMU_MUESTRAS_MIN_PASO;   /* la salud sale solo de este conteo */
     actualizar_kalman_y_pose(tr.ds_a, tr.ds_b, d_yaw_imu, imu_sana);
+    const float d_yaw_giro = imu_sana ? d_yaw_imu : (est.yaw_deg - yaw_previo);
     vigilar_imu(imu_sana);
 
     if (est.modo != MODO_LIMPIEZA && est.modo != MODO_EVASION && est.modo != MODO_ESPERA_TOF &&
@@ -943,7 +1006,7 @@ void navegacion_atender(void) {
 
     const float ds_paso = 0.5f * (tr.ds_a + tr.ds_b);
     if (en_retirada()) {
-        ejecutar_retirada(ds_paso);
+        ejecutar_retirada(ds_paso, d_yaw_giro);
         return;
     }
 
@@ -958,11 +1021,11 @@ void navegacion_atender(void) {
         return;
     }
     if (est.modo == MODO_EVASION) {
-        atender_evasion(ds_paso);
+        atender_evasion(ds_paso, true, d_yaw_giro);
         return;
     }
     if (rutina == RUTINA_REBOTE) {
-        ejecutar_rebote(ds_paso);
+        ejecutar_rebote(ds_paso, d_yaw_giro);
         return;
     }
     if (usar_tof && !ultimo_tof.permiso) {
@@ -977,7 +1040,7 @@ void navegacion_atender(void) {
             comandar_recto(vel_avance());
         }
     } else if (rutina == RUTINA_ZIGZAG) {
-        ejecutar_zigzag(ds_paso);
+        ejecutar_zigzag(ds_paso, d_yaw_giro);
     }
 }
 
@@ -1017,7 +1080,7 @@ const char *navegacion_nombre_alerta(alerta_t a) {
         case ALERTA_EVASION:        return "evasion bloqueada";
         case ALERTA_BORDE:          return "borde";
         case ALERTA_CHOQUE:         return "choques repetidos";
-        case ALERTA_GIRO:           return "giro sin avance";
+        case ALERTA_GIRO:           return "giro trabado";
         case ALERTA_ENCODER:        return "encoder invertido";
         case ALERTA_IMU:            return "IMU sin datos";
         default:                    return "desconocida";

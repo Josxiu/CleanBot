@@ -104,11 +104,13 @@
 #define VEL_AVANCE_MAX_RPM      150.0f
 #define VEL_AVANCE_MAX_TOF_RPM  60.0f   /* tope con ToF activo: la zona de frenado baja la velocidad */
 #define VEL_GIRO_RPM            40.0f   /* ~60 grados/s de giro en el sitio */
+#define VEL_GIRO_FINO_RPM       20.0f   /* ~30 grados/s (~1,5 grados/paso) en los ultimos grados */
+#define GIRO_ZONA_LENTA_DEG     20.0f   /* desde aqui baja a VEL_GIRO_FINO_RPM */
 #define K_RUMBO                 0.0f    /* correccion de rumbo apagada: ambas ruedas a la misma meta (antes 1.5) */
 #define CORR_RUMBO_MAX          25.0f
 #define GIRO_TOLERANCIA_DEG     2.0f
-#define GIRO_PROGRESO_DEG       4.0f    /* el giro debe acercarse 4 grados ... */
-#define GIRO_PROGRESO_MS        1500u   /* ... cada 1,5 s; si no, seguridad */
+#define GIRO_PROGRESO_DEG       4.0f    /* avance minimo del giro ... */
+#define GIRO_TRABADO_MS         1500u   /* ... cada 1,5 s; si no, giro trabado */
 #define GIRO_SIGNO_OPUESTO_DEG  8.0f    /* alejarse 8 grados del objetivo = gira al lado contrario */
 #define PA01_DISTANCIA_MM       2000.0f /* recorrido recto de 2 m para PA-01 (RF-01) */
 #define CARRIL_LARGO_MM         1400.0f
@@ -136,8 +138,6 @@
 #define FRENADO_INICIO_MM       400.0f  /* desde aqui baja la velocidad en linea recta ... */
 #define FRENADO_FIN_MM          150.0f  /* ... hasta VEL_FRENADO_MIN_RPM; a 100 mm para (obstaculo.h) */
 #define VEL_EVASION_PASO_RPM    30.0f
-#define VEL_EVASION_GIRO_RPM    30.0f
-#define VEL_EVASION_FINO_RPM    18.0f   /* ultimos 15 grados del giro */
 #define EVASION_MIN_GIRO_MM     40u     /* mas cerca que esto no se gira: seguridad */
 #define EVASION_ASENTAR_US      150000ull
 #define EVASION_VERIFICAR_US    1500000ull

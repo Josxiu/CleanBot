@@ -63,7 +63,7 @@ ALERTAS = {
     "ToF fallo": "Falla del sensor de distancia. Revisa su conexión.",
     "evasion bloqueada": "Quedó encerrado. Muévelo a un lugar despejado.",
     "choques repetidos": "Chocó varias veces seguidas. Despeja el camino.",
-    "giro sin avance": "Gira sin avanzar. Revisa las ruedas.",
+    "giro trabado": "No logra girar. Revisa que nada lo trabe.",
     "encoder invertido": "Falla en el sensor de un motor.",
     "IMU sin datos": "No llegan datos del sensor de giro (IMU). Revisa su conexión; al volver, oprime Continuar.",
 }

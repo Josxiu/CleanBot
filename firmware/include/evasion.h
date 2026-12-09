@@ -28,8 +28,10 @@ typedef struct {
 } evasion_t;
 
 void evasion_iniciar(evasion_t *e, float rumbo, int sentido, uint64_t ahora);
-/* ds es el avance de odometría del último paso; cero en supervisión rápida. */
+/* ds es el avance de odometria del ultimo paso; cero en supervision rapida. */
 evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
-                                float yaw, float ds, uint64_t ahora);
+                                 float ds, uint64_t ahora);
+/* Pasa a verificacion cuando el giro en curso llega a su objetivo. */
+void evasion_giro_terminado(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora);
 const char *evasion_nombre(evasion_fase_t f);
 #endif

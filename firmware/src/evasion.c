@@ -50,12 +50,12 @@ static bool confirmar(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora) {
 }
 
 evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
-                                 float yaw, float ds, uint64_t ahora) {
+                                 float ds, uint64_t ahora) {
     if (e->fase == EV_INACTIVA || e->fase == EV_FIN || e->fase == EV_ABORTO) {
         return EV_PARAR;
     }
     if (t->estado == TOF_FALLO || t->estado == TOF_SIN_DATOS
-        || cercana(t) || !isfinite(yaw) || !isfinite(ds)
+        || cercana(t) || !isfinite(ds)
         || (ahora - e->inicio_us >= EVASION_TOTAL_US)) {
         e->fase = EV_ABORTO;
         return EV_PARAR;
@@ -76,12 +76,6 @@ evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
         case EV_GIRO_RETORNO:
             if (elapsed >= EVASION_GIRO_MAX_US) {
                 e->fase = EV_ABORTO;
-                return EV_PARAR;
-            }
-            if (fabsf(e->rumbo_objetivo - yaw) <= GIRO_TOLERANCIA_DEG) {
-                const evasion_fase_t sig = (e->fase == EV_GIRO_LATERAL)
-                                         ? EV_VERIFICAR_LATERAL : EV_VERIFICAR_RETORNO;
-                cambiar(e, sig, ahora, t->muestras);
                 return EV_PARAR;
             }
             return EV_GIRAR;
@@ -133,6 +127,14 @@ evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
         default:
             e->fase = EV_ABORTO;
             return EV_PARAR;
+    }
+}
+
+void evasion_giro_terminado(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora) {
+    if (e->fase == EV_GIRO_LATERAL) {
+        cambiar(e, EV_VERIFICAR_LATERAL, ahora, t->muestras);
+    } else if (e->fase == EV_GIRO_RETORNO) {
+        cambiar(e, EV_VERIFICAR_RETORNO, ahora, t->muestras);
     }
 }
 
