@@ -78,6 +78,13 @@ crear_programa(prueba_tof      test/prueba_tof.c)
 crear_programa(prueba_parachoques test/prueba_parachoques.c)
 crear_programa(prueba_gp18     test/prueba_gp18.c)
 crear_programa(prueba_succion  test/prueba_succion.c)
+crear_programa(prueba_sensores test/prueba_sensores.c)
+crear_programa(prueba_metro    test/prueba_metro.c)
+target_link_libraries(prueba_metro hardware_flash)
+crear_programa(prueba_empuje   test/prueba_empuje.c)
+target_link_libraries(prueba_empuje hardware_flash)
+crear_programa(prueba_cyw43    test/prueba_cyw43.c)
+target_link_libraries(prueba_cyw43 pico_cyw43_arch_none)
 crear_programa(cleanbot        apps/main.c)
 
 # printf por USB no debe bloquear el bucle (el watchdog lo reiniciaria).

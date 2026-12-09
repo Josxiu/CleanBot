@@ -70,8 +70,8 @@
 #define IMU_YAW_SENTIDO         (-1)    /* medido por el equipo: el giroscopio Z daba el giro al reves */
 
 /* --- Parametros mecanicos --- */
-#define PULSOS_POR_VUELTA       848.0f
-#define RUEDA_DIAMETRO_MM       40.0f
+#define PULSOS_POR_VUELTA       1344.0f /* medido: 50 cm empujado a mano = 5216 pulsos (antes 848, contaba 1,5x de mas) */
+#define RUEDA_DIAMETRO_MM       41.0f   /* medido con regla: algo mas de 4 cm */
 #define ANCHO_MM                190.0f
 #define MM_POR_PULSO            (3.14159265f * RUEDA_DIAMETRO_MM / PULSOS_POR_VUELTA)
 
