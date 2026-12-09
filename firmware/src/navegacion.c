@@ -1159,7 +1159,7 @@ void navegacion_atender(void) {
     uint32_t frescas = 0u;
     const float d_yaw_imu = imu_tomar_delta_yaw(&frescas);
     const bool imu_sana = frescas >= IMU_MUESTRAS_MIN_PASO;   /* la salud sale solo de este conteo */
-    const bool giro_imu_valido = imu_sana && imu_sana_previa; /* el giroscopio solo cuenta si el paso anterior tambien fue sano */
+    const bool giro_imu_valido = imu_sana && imu_sana_previa; /* sano este paso y el anterior */
     imu_sana_previa = imu_sana;
 
     if (est.modo == MODO_SEGURIDAD || est.modo == MODO_DEPOSITO_LLENO) {

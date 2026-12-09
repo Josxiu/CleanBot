@@ -58,7 +58,7 @@ MODOS = {
 }
 ALERTAS = {
     "deposito lleno": "Vacía el depósito y oprime Continuar.",
-    "vuelco": "Se volcó. Ponlo derecho sobre el piso y oprime Continuar.",
+    "vuelco": "Se volcó. Ponlo derecho sobre el piso, oprime Continuar (R) y luego Limpiar (Z).",
     "atasco": "Una rueda está trabada. Revisa que nada la frene.",
     "ToF fallo": "Falla del sensor de distancia. Revisa su conexión.",
     "evasion bloqueada": "Quedó encerrado. Muévelo a un lugar despejado.",
