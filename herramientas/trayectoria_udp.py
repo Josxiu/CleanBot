@@ -1,7 +1,7 @@
 """Visor del CleanBot por UDP: estado, mapa de limpieza, RPM y PWM de las ruedas en vivo,
 ordenes remotas (limpiar, detener, velocidad, ventilador) y registro en CSV.
 
-La ESP32 puente reenvia cada 100 ms la linea de la Pico:
+La Pico W manda por Wi-Fi cada 100 ms la linea:
     seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,
     tof_mm,tof,borde,succion,succion_permitida,vel,choque,inclinacion,imu_fallos,pausa,
     rumbo_meta,rutina,imu_muestras,ordenes_rechazadas
@@ -21,7 +21,7 @@ Teclas: z limpiar, espacio detener (pausa), c continuar, r restablecer tras una 
 - / + velocidad, v ventilador, b rebote, l linea recta.
 
 En Windows, la primera vez aparece el aviso del firewall: permitir Python en
-redes privadas. El PC y la ESP32 deben estar en la misma red (p. ej. el hotspot).
+redes privadas. El PC y la Pico deben estar en la misma red (p. ej. el hotspot).
 No hace falta configurar ninguna IP. El CSV queda en herramientas/datos/.
 """
 import argparse
@@ -81,7 +81,7 @@ CELDA_MM = 50             # resolucion para estimar el area
 VENTANA_S = 30.0          # segundos que se ven en las graficas de RPM y PWM
 PASO_VEL = 10             # RPM por cada toque de - / +
 VEL_MIN, VEL_MAX = 30, 150
-PUERTO_HOLA = 5006        # la ESP escucha aqui el aviso de que el PC esta conectado
+PUERTO_HOLA = 5006        # la Pico escucha aqui el aviso de que el PC esta conectado
 ORDEN_REINTENTOS = 3      # envios UDP por orden, espaciados sin bloquear la ventana
 ORDEN_INTERVALO_S = 0.1
 LIMPIAR_ESPERA_S = 3.0    # plazo para confirmar que la Pico arranco antes de borrar el mapa
@@ -346,7 +346,7 @@ def main():
                         celdas.add((round((x + dx) / CELDA_MM), round((y + dy) / CELDA_MM)))
 
     def mandar_hola():
-        """Cada segundo avisa a la ESP que este PC escucha: asi le envia directo y no en
+        """Cada segundo avisa a la Pico que este PC escucha: asi le envia directo y no en
         difusion, que en Wi-Fi pierde paquetes. Sale por cada red del PC."""
         if time.time() - est["t_hola"] < 1.0:
             return
@@ -626,9 +626,9 @@ def main():
         archivo.flush()
 
     def mandar(texto, aviso):
-        """Manda la orden 3 veces a la ESP (cancela reenvios viejos) y espera arranque para limpiar."""
+        """Manda la orden 3 veces a la Pico (cancela reenvios viejos) y espera arranque para limpiar."""
         if est["ip_esp"] is None:
-            print("Todavia no llegan datos de la ESP: no se sabe a donde mandar la orden")
+            print("Todavia no llegan datos de la Pico: no se sabe a donde mandar la orden")
             return
         try:
             sock.sendto(b"orden:" + texto.encode(), (est["ip_esp"], PUERTO_HOLA))

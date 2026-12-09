@@ -1,6 +1,6 @@
 # Firmware del CleanBot (C, Pico SDK)
 
-Programa de la Raspberry Pi Pico W en C con el Pico SDK 2.3.1. Maneja la tracción con control PI, estima la posición con encoders e IMU (filtro de Kalman 1D para el rumbo), evita obstáculos con el ToF y el parachoques, detecta vacíos con los sensores anticaídas y envía el estado por Wi-Fi a través de una ESP32-S3.
+Programa de la Raspberry Pi Pico W en C con el Pico SDK 2.3.1. Maneja la tracción con control PI, estima la posición con encoders e IMU (filtro de Kalman 1D para el rumbo), evita obstáculos con el ToF y el parachoques, detecta vacíos con los sensores anticaídas y envía el estado por el Wi-Fi nativo de la Pico W.
 
 ## Conexiones
 
@@ -15,7 +15,7 @@ Todos los pines y parámetros están en `include/config.h` (GP = GPIO, entre par
 | ToF VL53L0X, I2C0 | SDA GP0 (1), SCL GP1 (2), GPIO1 del módulo a GP8 (11) |
 | Anticaídas (2 × MH Sensor) | Izquierdo GP21 (27), derecho GP22 (29), alimentados a 3V3 |
 | Parachoques (2 microinterruptores a GND) | Izquierdo GP16 (21), derecho GP17 (22) |
-| ESP32-S3 (UART1, 115200) | GP4 TX (6) → GPIO14 de la ESP, GP5 RX (7) ← GPIO13 de la ESP, GND (8) |
+| Wi-Fi (CYW43 interno) | GP23, GP24, GP25 y GP29 los usa el chip: no conectar nada ahí |
 
 La alimentación de los motores (VM del TB6612) va aparte de la Pico, con GND común.
 
@@ -34,7 +34,7 @@ Un par `.h`/`.c` por subsistema:
 | `evasion` | Cambio de carril cuando el ToF ve un obstáculo |
 | `borde` | Sensores anticaídas con filtro por conteo |
 | `microinterruptores` | Parachoques con antirrebote por conteo |
-| `wifi` | Envía el estado a la ESP32 por UART con DMA y recibe las órdenes remotas |
+| `wifi` | Wi-Fi nativo (CYW43 + lwIP): estado por UDP, página HTTP para el celular y órdenes remotas |
 
 `apps/main.c` es el programa del robot. En `test/` hay una prueba en placa por subsistema: `prueba_imu`, `prueba_traccion`, `prueba_recta`, `prueba_tof`, `prueba_borde`, `prueba_parachoques` y `prueba_wifi`.
 
@@ -46,18 +46,18 @@ Polling + interrupciones. Las interrupciones solo atienden el hardware y levanta
 |---|---|
 | Lectura de IMU, anticaídas y parachoques | 5 ms |
 | Control de tracción y navegación | 50 ms |
-| Enlace con la ESP32 (órdenes) | 25 ms |
-| Línea de estado a la ESP32 y telemetría USB | 100 ms |
+| Sondeo del Wi-Fi (lwIP y órdenes) | 5 ms |
+| Línea de estado por UDP y telemetría USB | 100 ms |
 
 Un watchdog de 500 ms reinicia la Pico si el programa se cuelga; tras ese reinicio el robot queda quieto.
 
 ## Compilar y cargar
 
-Con la extensión de Raspberry Pi Pico en VS Code: abrir la carpeta `firmware`, compilar y copiar el `.uf2` a la Pico en modo BOOTSEL. El programa del robot es `cleanbot.uf2`; los demás son las pruebas.
+Antes de compilar, copiar `include/wifi_secrets_ejemplo.h` como `include/wifi_secrets.h` con las redes de 2,4 GHz. Con la extensión de Raspberry Pi Pico en VS Code: abrir la carpeta `firmware`, compilar y copiar el `.uf2` a la Pico en modo BOOTSEL. El programa del robot es `cleanbot.uf2`; los demás son las pruebas.
 
 ## Uso
 
-Al encender, la Pico calibra el giroscopio (el carro debe estar quieto unos segundos) y queda en reposo. Las órdenes llegan desde el visor del PC (`herramientas/trayectoria_udp.py`) o desde la página del celular que sirve la ESP32:
+Al encender, la Pico calibra el giroscopio (el carro debe estar quieto unos segundos) y queda en reposo. Las órdenes llegan desde el visor del PC (`herramientas/trayectoria_udp.py`) o desde la página del celular que sirve la Pico (`http://<IP de la Pico>/`; la IP sale por USB al conectar):
 
 | Orden | Acción |
 |---|---|

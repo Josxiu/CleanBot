@@ -12,9 +12,9 @@ Fuente de verdad de requisitos: `docs/Entrega2.pdf` (RF-01 a RF-06, RNF-01 a RNF
 
 ## 2. Hardware y target vigentes
 - **Placa:** Raspberry Pi Pico W (`set(PICO_BOARD pico_w CACHE STRING "Board type")`).
-- **Wi-Fi:** por una ESP32-S3 de puente (el módulo Wi-Fi de la Pico W se dañó). La Pico manda el estado por UART1 TX GP4 con DMA y la ESP (MicroPython, `esp32_puente/main.py`) lo reenvía por UDP 5005 al PC (directo al PC que manda "hola" al 5006, o en difusión) y sirve la página para celular (`esp32_puente/pagina.html`). Las órdenes remotas vuelven por ESP GPIO13 → Pico GP5 (RX, sondeo con `flag_wifi`) en tramas `#carga*XX\n` con checksum XOR en hex (ej. `#Z*5A\n`, `#M45*4C\n`): `B` rebote, `Z` zigzag, `L` recta 2 m, `D` pausar, `C` continuar, `R` restablecer, `V` permitir ventilador, `A` apagar ventilador (`navegacion_ejecutar_orden`) y `M<rpm>` velocidad de avance (`navegacion_fijar_velocidad`). Temporalmente `MODO_ARRANQUE` en `config.h` está en `ARRANQUE_REBOTE` como **modo de prueba** sin celular; para la entrega final se cambia a `ARRANQUE_REPOSO`.
-- **Credenciales:** la lista `REDES` va en `esp32_puente/secretos.py`, que está en `.gitignore`. Nunca subir claves al repositorio.
-- **Respaldos:** versión Arduino del puente en `respaldo/esp32_puente_arduino/`; Wi-Fi nativo de la Pico W en `respaldo/wifi_pico_w/`.
+- **Wi-Fi:** nativo de la Pico W (chip CYW43, `pico_cyw43_arch_lwip_poll`), en `wifi.c`. `cyw43_arch_poll()` corre solo dentro de `wifi_atender()`, que se llama con `flag_wifi` cada tick de 5 ms; `cyw43_arch_init()` (bloqueante) va en `iniciar()` y la conexión es asíncrona. El estado sale por UDP 5005 cada 100 ms (directo al PC que manda "hola" al 5006, o en difusión) y la Pico sirve por HTTP la página del celular (`firmware/web/pagina.html`, que CMake convierte en un arreglo en flash), `/estado` (JSON) y `/orden?c=`. Las órdenes llegan como `orden:<carga>` por UDP al 5006 (visor) o `/orden?c=<carga>` (página): `B` rebote, `Z` zigzag, `L` recta 2 m, `D` pausar, `C` continuar, `R` restablecer, `V` permitir ventilador, `A` apagar ventilador (`navegacion_ejecutar_orden`) y `M<rpm>` velocidad de avance (`navegacion_fijar_velocidad`); los callbacks de lwIP solo las validan y encolan, y se ejecutan después del sondeo. El CYW43 ocupa GP23, GP24, GP25 y GP29: no asignarlos. Temporalmente `MODO_ARRANQUE` en `config.h` está en `ARRANQUE_REBOTE` como **modo de prueba** sin celular; para la entrega final se cambia a `ARRANQUE_REPOSO`.
+- **Credenciales:** la lista `WIFI_REDES` va en `firmware/include/wifi_secrets.h` (copiar de `wifi_secrets_ejemplo.h`), que está en `.gitignore`. Nunca subir claves al repositorio.
+- **Respaldos:** puente ESP32-S3 por UART (MicroPython y su `wifi.c`) en `respaldo/wifi_esp32_uart/`; versión Arduino del puente en `respaldo/esp32_puente_arduino/`; primera versión del Wi-Fi nativo en `respaldo/wifi_pico_w/`.
 - **IMU:** módulo GY-521 con chip **MPU-6500** (`WHO_AM_I = 0x70`), dirección fija `0x68` en `i2c1` a 100 kHz. No agregar soporte para otros chips ni escáneres de direcciones.
 - **Pines y parámetros:** centralizados en `firmware/include/config.h` (confirmar siempre contra el cableado real antes de compilar).
 - **Reutilización:** conservar `systick.c` (módulo propio del curso) y los encoders en cuadratura por interrupción GPIO.
@@ -37,7 +37,7 @@ Fuente de verdad de requisitos: `docs/Entrega2.pdf` (RF-01 a RF-06, RNF-01 a RNF
   - RF-02: Detección frontal con ToF VL53L0X (< 10 cm).
   - RF-03: Parachoques con microinterruptores + rutina de evasión (< 100 ms).
   - RF-04: Reemplazado por la simplificación #6 de `docs/Entrega2.pdf` §3.3 (aviso de depósito lleno por tiempo de operación).
-  - RF-05: Alerta por Wi-Fi local (Pico → UART → ESP32-S3 → red local, < 2 s).
+  - RF-05: Alerta por Wi-Fi local (Wi-Fi nativo de la Pico W → red local, < 2 s).
   - RF-06: Protección de vuelco (> 45° con IMU) y atasco (encoders), apagando tracción y succión (< 1 s).
   - RNF-03: Botón START/STOP, LED y buzzer (< 2 s).
 - **Prohibido:**

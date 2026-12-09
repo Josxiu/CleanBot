@@ -1,4 +1,6 @@
-# Wi-Fi nativo de la Pico W (respaldo)
+# Wi-Fi nativo de la Pico W: primera versión (respaldo)
+
+La versión vigente está en `firmware/src/wifi.c` (agrega órdenes remotas, página completa del celular y envío directo al PC). Esta carpeta queda solo como referencia.
 
 Versión del subsistema Wi-Fi que usaba el CYW43 de la Pico W: página HTTP de estado (RF-05) y trayectoria por UDP en difusión al puerto 5005. Se reemplazó por el puente ESP32 porque el módulo Wi-Fi de la Pico W del equipo se dañó. Funcionó en placa (≈92 % de líneas recibidas en el PC).
 

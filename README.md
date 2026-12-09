@@ -16,7 +16,7 @@ Profesor: Ricardo Andrés Velásquez Vélez.
 | 1 | Idea inicial y motivación | [docs/Entrega1.pdf](docs/Entrega1.pdf) |
 | 2 | Idea reformulada, viabilidad económica, Fases 1, 2 y 3 (delimitación, requisitos y plan de verificación) | [docs/Entrega2.pdf](docs/Entrega2.pdf) |
 
-Estado actual: **implementación e integración**. El firmware ya maneja tracción con control PI, IMU con filtro de Kalman, ToF, parachoques, sensores anticaídas, succión, buzzer y Wi-Fi (por una ESP32-S3 de puente, porque el módulo Wi-Fi de nuestra Pico W se dañó). Falta integrar el botón START/STOP con LED. La celda de carga se reemplazó por el aviso de depósito lleno por tiempo de operación (simplificación #6 de la entrega 2).
+Estado actual: **implementación e integración**. El firmware ya maneja tracción con control PI, IMU con filtro de Kalman, ToF, parachoques, sensores anticaídas, succión, buzzer y Wi-Fi nativo de la Pico W (estado por UDP, página para el celular y órdenes remotas). Falta integrar el botón START/STOP con LED. La celda de carga se reemplazó por el aviso de depósito lleno por tiempo de operación (simplificación #6 de la entrega 2).
 
 ---
 
@@ -85,17 +85,16 @@ Las fichas de prueba (PA-01 a PA-09) y la matriz de trazabilidad requisito–pru
 ```
 CleanBot/
 ├── docs/            # Entregas 1 y 2 (PDF)
-├── firmware/        # Código en C para la Pico W (Pico SDK)
-├── esp32_puente/    # Puente Wi-Fi en MicroPython para la ESP32-S3 + página para el celular
+├── firmware/        # Código en C para la Pico W (Pico SDK) y página para el celular (web/)
 ├── herramientas/    # Visor de trayectoria en el PC (Python)
-├── respaldo/        # Wi-Fi nativo de la Pico W y versión Arduino del puente
+├── respaldo/        # Puente Wi-Fi por ESP32-S3 (MicroPython y Arduino) y primera versión del Wi-Fi nativo
 └── README.md
 ```
 
 ## Cómo probarlo
 
 1. Compilar `firmware/` y cargar `cleanbot.uf2` en la Pico (ver [firmware/README.md](firmware/README.md)).
-2. En la ESP32-S3 con MicroPython, copiar `esp32_puente/main.py`, `pagina.html` y un `secretos.py` con las redes (a partir de `secretos_ejemplo.py`). Las redes deben ser de 2,4 GHz.
-3. Con el PC en la misma red, correr `python herramientas/trayectoria_udp.py` para ver la trayectoria y guardar el CSV, o abrir `http://cleanbot.local/` en el celular.
-4. Al encender, la Pico calibra la IMU (quieta unos segundos). Órdenes remotas (tramas `#carga*XX\n` con checksum XOR vía ESP32): **Z** zigzag, **B** rebote, **L** línea recta 2 m (PA-01), **D** pausar, **C** continuar, **R** restablecer, **V**/**A** permitir/apagar ventilador y **M\<rpm\>** velocidad de avance. Temporalmente `MODO_ARRANQUE` en `config.h` está en `ARRANQUE_REBOTE` para pruebas sin celular (para la entrega final pasa a `ARRANQUE_REPOSO`).
+2. Antes de compilar, copiar `firmware/include/wifi_secrets_ejemplo.h` como `wifi_secrets.h` con las redes (de 2,4 GHz). Al conectarse, la Pico imprime por USB su IP.
+3. Con el PC en la misma red, correr `python herramientas/trayectoria_udp.py` para ver la trayectoria y guardar el CSV, o abrir `http://<IP de la Pico>/` en el celular.
+4. Al encender, la Pico calibra la IMU (quieta unos segundos). Órdenes remotas (desde el visor o la página): **Z** zigzag, **B** rebote, **L** línea recta 2 m (PA-01), **D** pausar, **C** continuar, **R** restablecer, **V**/**A** permitir/apagar ventilador y **M\<rpm\>** velocidad de avance. Temporalmente `MODO_ARRANQUE` en `config.h` está en `ARRANQUE_REBOTE` para pruebas sin celular (para la entrega final pasa a `ARRANQUE_REPOSO`).
 
