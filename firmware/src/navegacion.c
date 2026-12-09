@@ -112,8 +112,9 @@ static bool comandar_giro(void) {
     return false;
 }
 
-/* Filtro de Kalman 1D en grados (prediccion: giroscopio Z; actualizacion: encoders). */
-static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg) {
+/* Filtro de Kalman 1D en grados (prediccion: giroscopio Z; actualizacion: encoders).
+ * Sin IMU sana el paso usa solo los encoders; con patinaje, solo el giroscopio. */
+static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg, bool imu_sana) {
     /* Prediccion con el incremento del giroscopio Z */
     const float yaw_pred = est.yaw_deg + d_yaw_imu_deg;
     const float p_pred = est.kalman_p + KALMAN_Q_DEG2;
@@ -122,10 +123,18 @@ static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg
     const float d_yaw_enc_deg = ((ds_b - ds_a) / ANCHO_MM) * GRADOS_POR_RAD;
     const float z_yaw = yaw_anterior + d_yaw_enc_deg;
 
-    /* Actualizacion de Kalman */
-    const float k = p_pred / (p_pred + KALMAN_R_DEG2);
-    est.yaw_deg = yaw_pred + k * (z_yaw - yaw_pred);
-    est.kalman_p = (1.0f - k) * p_pred;
+    if (!imu_sana) {
+        est.yaw_deg = z_yaw;                    /* giroscopio incompleto este paso: giro de los encoders */
+        est.kalman_p = p_pred;
+    } else if (fabsf(d_yaw_enc_deg - d_yaw_imu_deg) > PATINAJE_DEG) {
+        est.yaw_deg = yaw_pred;                 /* patinaje: las ruedas giran mas que el cuerpo */
+        est.kalman_p = p_pred;
+    } else {
+        /* Actualizacion de Kalman */
+        const float k = p_pred / (p_pred + KALMAN_R_DEG2);
+        est.yaw_deg = yaw_pred + k * (z_yaw - yaw_pred);
+        est.kalman_p = (1.0f - k) * p_pred;
+    }
 
     /* Integracion de posicion (x, y) por punto medio */
     const float ds = 0.5f * (ds_a + ds_b);
@@ -722,6 +731,63 @@ static void pausar(void) {
     }
 }
 
+/* Salud de la IMU por paso: 1 s sin datos andando pausa al terminar la maniobra en curso. */
+static uint32_t imu_pasos_sin_datos = 0u;   /* pasos seguidos sin IMU sana, andando */
+static uint32_t imu_pasos_sana = 0u;        /* pasos seguidos con IMU sana mientras dura la alerta */
+static bool     imu_sin_datos = false;      /* enclavado: ignora B, Z, L y C hasta que vuelva */
+static bool     pausa_por_imu = false;      /* falta pausar al terminar la maniobra en curso */
+static uint32_t pausa_espera_ms = 0u;       /* tiempo esperando el fin de esa maniobra */
+
+/* Giro o retroceso en curso que se deja terminar con los encoders si falta la IMU. */
+static bool en_maniobra(void) {
+    if (en_retirada()) {
+        return true;                            /* retroceso y giro tras un borde o un choque */
+    }
+    if (est.modo == MODO_EVASION) {
+        return ev.fase == EV_GIRO_LATERAL || ev.fase == EV_GIRO_RETORNO;
+    }
+    if (est.modo != MODO_LIMPIEZA) {
+        return false;
+    }
+    if (rutina == RUTINA_REBOTE) {
+        return rb_fase == RB_RETROCESO || rb_fase == RB_GIRO;
+    }
+    return rutina == RUTINA_ZIGZAG && (zz_fase == ZZ_GIRO_1 || zz_fase == ZZ_GIRO_2);
+}
+
+/* Alerta tras IMU_SIN_DATOS_MS sin IMU sana andando; se quita tras IMU_VUELVE_MS sana. */
+static void vigilar_imu(bool sana) {
+    if (sana) {
+        imu_pasos_sin_datos = 0u;
+        if (imu_sin_datos && ++imu_pasos_sana >= IMU_VUELVE_MS / CONTROL_PERIODO_MS) {
+            imu_sin_datos = false;              /* volvio: si ya pauso, C continua */
+            pausa_por_imu = false;              /* si aun no pausaba, sigue limpiando */
+            if (est.alerta == ALERTA_IMU) {
+                est.alerta = ALERTA_NINGUNA;
+            }
+        }
+    } else {
+        imu_pasos_sana = 0u;
+        if (!navegacion_andando(est.modo)) {
+            imu_pasos_sin_datos = 0u;           /* solo cuenta andando */
+        } else if (!imu_sin_datos && ++imu_pasos_sin_datos >= IMU_SIN_DATOS_MS / CONTROL_PERIODO_MS) {
+            imu_sin_datos = true;
+            est.alerta = ALERTA_IMU;
+            pausa_por_imu = true;
+            pausa_espera_ms = 0u;
+        }
+    }
+    if (!navegacion_andando(est.modo)) {
+        pausa_por_imu = false;                  /* ya quieto (D, R, deposito o seguridad) */
+    } else if (pausa_por_imu) {
+        pausa_espera_ms += CONTROL_PERIODO_MS;
+        if (!en_maniobra() || pausa_espera_ms >= IMU_ESPERA_MANIOBRA_MS) {
+            pausa_por_imu = false;
+            pausar();                           /* en recta para ya; si giraba, al terminar */
+        }
+    }
+}
+
 void navegacion_continuar(void) {
     const bool sin_permiso = usar_tof && !ultimo_tof.permiso && rutina_pausada != RUTINA_REBOTE;
     if (est.modo != MODO_REPOSO || rutina_pausada == RUTINA_NINGUNA || sin_permiso) {
@@ -737,6 +803,9 @@ void navegacion_continuar(void) {
 
 void navegacion_ejecutar_orden(char orden) {
     printf("Orden remota: %c\n", orden);
+    if (imu_sin_datos && (orden == 'B' || orden == 'Z' || orden == 'L' || orden == 'C')) {
+        return;                                 /* sin IMU no hay deteccion de vuelco: no arranca */
+    }
     switch (orden) {
         case 'B': navegacion_iniciar_rebote(); break;
         case 'Z': navegacion_iniciar_zigzag(); break;
@@ -780,7 +849,8 @@ void navegacion_restablecer(void) {
     traccion_limpiar_atasco();
     tiempo_operacion_ms = 0u;
     est.tiempo_operacion_s = 0u;
-    est.alerta = ALERTA_NINGUNA;
+    est.alerta = imu_sin_datos ? ALERTA_IMU : ALERTA_NINGUNA;   /* la de IMU sigue hasta que vuelva */
+    pausa_por_imu = false;
     if (est.modo == MODO_DEPOSITO_LLENO) {
         est.modo = MODO_REPOSO;                 /* la rutina quedo en pausa al llenarse: C la retoma */
         return;
@@ -801,7 +871,8 @@ void navegacion_restablecer(void) {
 void navegacion_atender(void) {
     traccion_estado_t tr;
     traccion_obtener_estado(&tr);
-    const float d_yaw_imu = imu_tomar_delta_yaw(NULL);
+    uint32_t frescas = 0u;
+    const float d_yaw_imu = imu_tomar_delta_yaw(&frescas);
 
     if (est.modo == MODO_SEGURIDAD || est.modo == MODO_DEPOSITO_LLENO) {
         traccion_detener();
@@ -851,7 +922,9 @@ void navegacion_atender(void) {
         return;
     }
 
-    actualizar_kalman_y_pose(tr.ds_a, tr.ds_b, d_yaw_imu);
+    const bool imu_sana = frescas >= IMU_MUESTRAS_MIN_PASO;   /* la salud sale solo de este conteo */
+    actualizar_kalman_y_pose(tr.ds_a, tr.ds_b, d_yaw_imu, imu_sana);
+    vigilar_imu(imu_sana);
 
     if (est.modo != MODO_LIMPIEZA && est.modo != MODO_EVASION && est.modo != MODO_ESPERA_TOF &&
         !en_retirada()) {
@@ -946,6 +1019,7 @@ const char *navegacion_nombre_alerta(alerta_t a) {
         case ALERTA_CHOQUE:         return "choques repetidos";
         case ALERTA_GIRO:           return "giro sin avance";
         case ALERTA_ENCODER:        return "encoder invertido";
+        case ALERTA_IMU:            return "IMU sin datos";
         default:                    return "desconocida";
     }
 }

@@ -94,6 +94,11 @@
 /* --- Navegacion, filtro de Kalman 1D (RF-01) y deposito por tiempo (Simp. #6) --- */
 #define KALMAN_Q_DEG2           0.05f   /* varianza de proceso del giroscopio Z */
 #define KALMAN_R_DEG2           4.0f    /* varianza de medicion del giro por encoders */
+#define IMU_MUESTRAS_MIN_PASO   5u      /* IMU sana en un paso de 50 ms: al menos 5 de ~10 muestras frescas */
+#define PATINAJE_DEG            1.0f    /* encoders y giroscopio difieren mas en un paso: no se usan los encoders */
+#define IMU_SIN_DATOS_MS        1000u   /* andando tanto tiempo sin IMU sana: alerta y pausa */
+#define IMU_VUELVE_MS           500u    /* sana tanto tiempo seguido: se quita la alerta */
+#define IMU_ESPERA_MANIOBRA_MS  5000u   /* tope para terminar con encoders el giro o retroceso en curso */
 #define VEL_LIMPIEZA_RPM        45.0f   /* avance normal (~97 mm/s con rueda de 41 mm); se cambia con la orden M */
 #define VEL_AVANCE_MIN_RPM      30.0f   /* limites de la orden remota M (velocidad de avance) */
 #define VEL_AVANCE_MAX_RPM      150.0f

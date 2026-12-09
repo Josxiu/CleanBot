@@ -65,6 +65,7 @@ ALERTAS = {
     "choques repetidos": "Chocó varias veces seguidas. Despeja el camino.",
     "giro sin avance": "Gira sin avanzar. Revisa las ruedas.",
     "encoder invertido": "Falla en el sensor de un motor.",
+    "IMU sin datos": "No llegan datos del sensor de giro (IMU). Revisa su conexión; al volver, oprime Continuar.",
 }
 RUTINAS = {"rebote": "Avanza y gira al encontrar un obstáculo.",
            "zigzag": "Recorre el piso en carriles.",

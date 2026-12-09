@@ -28,7 +28,8 @@ typedef enum {
     ALERTA_BORDE,
     ALERTA_GIRO,
     ALERTA_ENCODER,
-    ALERTA_CHOQUE
+    ALERTA_CHOQUE,
+    ALERTA_IMU                      /* 1 s sin datos de la IMU: pausa hasta que vuelva */
 } alerta_t;
 
 typedef enum {
@@ -80,7 +81,7 @@ void navegacion_inhibir_arranque(void);
 void navegacion_detener(void);
 
 /* Orden R: desde seguridad vuelve a reposo con todo limpio; desde deposito lleno deja la rutina en pausa;
- * en reposo solo borra alertas y el tiempo de deposito (no quita la pausa). */
+ * en reposo solo borra alertas y el tiempo de deposito (no quita la pausa). "IMU sin datos" sigue hasta que vuelva. */
 void navegacion_restablecer(void);
 
 /* Ejecuta un paso de estimacion, supervision y control de trayectoria (50 ms). */
@@ -99,7 +100,8 @@ void navegacion_atender_borde(void);
 /* Reacciona al parachoques: retrocede, gira alejandose del contacto y sigue (RF-03). */
 void navegacion_atender_parachoques(bool izq, bool der);
 
-/* Orden remota de una letra: B rebote, Z zigzag, L recta, D pausar, C continuar, R restablecer, V/A ventilador. */
+/* Orden remota de una letra: B rebote, Z zigzag, L recta, D pausar, C continuar, R restablecer, V/A ventilador.
+ * Con la IMU sin datos se ignoran B, Z, L y C. */
 void navegacion_ejecutar_orden(char orden);
 
 /* Orden C: retoma la rutina que D pauso, sin reiniciar la posicion. */

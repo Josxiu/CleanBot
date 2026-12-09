@@ -218,7 +218,8 @@ const ALERTAS = {
   "borde":             "Detectó un borde o escalón.",
   "choques repetidos": "Chocó varias veces seguidas. Despeja el camino.",
   "giro sin avance":   "Gira sin avanzar. Revisa las ruedas.",
-  "encoder invertido": "Falla en el sensor de un motor."
+  "encoder invertido": "Falla en el sensor de un motor.",
+  "IMU sin datos":     "No llegan datos del sensor de giro (IMU). Revisa su conexión; al volver, oprime Continuar."
 };
 const BORDES = ["Piso en ambos", "Vacío a la izquierda", "Vacío a la derecha", "Vacío en ambos"];
 
@@ -306,7 +307,7 @@ function pintarEstado(e) {
   let [titulo, mensaje, tono, icono] = MODOS[e.modo] || [e.modo, "", "quieto", "robot"];
   if (e.modo === "LIMPIEZA" && RUTINAS[e.rutina]) { titulo += " · " + e.rutina; mensaje = RUTINAS[e.rutina]; }
   if (falla && e.alerta && e.alerta !== "ninguna") mensaje = ALERTAS[e.alerta] || ("Alerta: " + e.alerta);
-  else if (e.alerta && e.alerta !== "ninguna" && ACTIVOS.includes(e.modo)) mensaje = ALERTAS[e.alerta] || mensaje;
+  else if (e.alerta && e.alerta !== "ninguna" && (ACTIVOS.includes(e.modo) || e.alerta === "IMU sin datos")) mensaje = ALERTAS[e.alerta] || mensaje;
   $("titulo").textContent = titulo; $("mensaje").textContent = mensaje;
   $("icono").innerHTML = ICONOS[icono];
   $("tarjeta-estado").className = "tarjeta tono-" + tono;
