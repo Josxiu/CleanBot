@@ -181,6 +181,7 @@ static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg
 }
 
 static void reiniciar_borde(void);
+static void pausar(void);
 
 /* Supervisión rápida: detiene tracción y succión de inmediato (RF-06 < 1 s) y limpia estado. */
 void navegacion_fallo(alerta_t alerta) {
@@ -455,7 +456,7 @@ static void ejecutar_rebote(float ds_paso, float d_yaw_giro) {
     }
 }
 
-/* Resuelve la espera del ToF tratando la falta de permiso como obstaculo, sin apagar el ToF. */
+/* Resuelve la espera del ToF ante un obstaculo, sin apagar el ToF. */
 static void espera_tof_como_obstaculo(void) {
     if (rutina == RUTINA_ZIGZAG) {
         comenzar_evasion();
@@ -502,7 +503,14 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
         if (t->permiso) {
             est.modo = MODO_LIMPIEZA;
         } else if (ahora_us - inicio_espera >= TOF_ESPERA_MAX_US) {
-            espera_tof_como_obstaculo();
+            if (t->estado == TOF_OBSTACULO) {
+                espera_tof_como_obstaculo();
+            } else {
+                pausar();                       /* sin lecturas validas: pausa con aviso y C reintenta */
+                if (!imu_sin_datos) {
+                    est.alerta = ALERTA_TOF;
+                }
+            }
         } else if (rutina != RUTINA_RECTA
                    && t->estado == TOF_OBSTACULO && t->valida && t->edad_ms < 100u) {
             espera_tof_como_obstaculo();
@@ -835,8 +843,8 @@ void navegacion_reiniciar_pose(void) {
 
 /* Arranca la rutina en limpieza si el ToF da permiso, o en espera si falta permiso temporal. */
 static void entrar_modo_rutina(void) {
-    if (est.alerta == ALERTA_RECORRIDO_TERMINADO) {
-        est.alerta = ALERTA_NINGUNA;
+    if (est.alerta == ALERTA_RECORRIDO_TERMINADO || (usar_tof && est.alerta == ALERTA_TOF)) {
+        est.alerta = ALERTA_NINGUNA;            /* si el ToF sigue fallando, desactivar_tof la vuelve a poner */
     }
     if (usar_tof && ultimo_tof.estado == TOF_FALLO) {
         desactivar_tof();

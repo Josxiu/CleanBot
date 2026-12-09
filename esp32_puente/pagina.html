@@ -315,9 +315,9 @@ function pintarEstado(e) {
     mensaje = "Oprime Continuar para seguir donde iba.";
   }
   if (falla && e.alerta && e.alerta !== "ninguna") mensaje = ALERTAS[e.alerta] || ("Alerta: " + e.alerta);
-  else if (e.alerta && e.alerta !== "ninguna" && (ACTIVOS.includes(e.modo) || e.alerta === "IMU sin datos" || e.alerta === "recorrido terminado")) {
+  else if (e.alerta && e.alerta !== "ninguna" && (ACTIVOS.includes(e.modo) || e.alerta === "IMU sin datos" || e.alerta === "ToF fallo" || e.alerta === "recorrido terminado")) {
     if (e.modo === "REPOSO" && e.alerta === "recorrido terminado") titulo = "Recorrido terminado";
-    else if (e.modo === "REPOSO" && e.alerta === "IMU sin datos") { tono = "aviso"; icono = "aviso"; }
+    else if (e.modo === "REPOSO" && (e.alerta === "IMU sin datos" || e.alerta === "ToF fallo")) { tono = "aviso"; icono = "aviso"; }
     mensaje = ALERTAS[e.alerta] || mensaje;
   }
   $("titulo").textContent = titulo; $("mensaje").textContent = mensaje;

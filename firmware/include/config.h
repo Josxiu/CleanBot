@@ -146,7 +146,7 @@
 #define EVASION_GIRO_MAX_US     10000000ull
 #define EVASION_PASO_MAX_US     6000000ull
 #define EVASION_TOTAL_US        35000000ull
-#define TOF_ESPERA_MAX_US       2000000ull  /* sin permiso tanto tiempo: se trata como obstaculo */
+#define TOF_ESPERA_MAX_US       2000000ull  /* sin permiso tanto tiempo: obstaculo si lo ve; si no, pausa con aviso */
 
 /* --- Rebote: avanza y gira al azar ante un obstaculo --- */
 #define REBOTE_GIRO_MIN_DEG     90.0f   /* primer giro: entre 90 y 180 grados, lado al azar */
