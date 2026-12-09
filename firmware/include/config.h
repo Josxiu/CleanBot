@@ -35,8 +35,8 @@
 /* --- Base de tiempo y periodos de tareas (multiplos de PERIODO_BASE_MS) --- */
 #define PERIODO_BASE_MS         5u      /* SysTick cada 5 ms (200 Hz) */
 #define CONTROL_PERIODO_MS      50u     /* lazo de traccion y navegacion (20 Hz) */
-#define WIFI_PERIODO_MS         25u     /* atencion del enlace con la ESP32 (40 Hz) */
-#define WIFI_ENVIO_PERIODO_MS   100u    /* una linea de estado a la ESP32 cada 100 ms */
+#define WIFI_PERIODO_MS         5u      /* sondeo de lwIP y del chip CYW43 en cada tick */
+#define WIFI_ENVIO_PERIODO_MS   100u    /* una linea de estado por UDP cada 100 ms */
 #define TELEMETRIA_PERIODO_MS   100u    /* salida simple por USB para PA-01 (10 Hz) */
 #define CONTROL_DT_MAX_S        0.5f
 #define WATCHDOG_MS             500u    /* si el programa se cuelga, la Pico se reinicia y no arranca sola */
@@ -58,11 +58,12 @@
 #define PIN_B_ENC_C1            6u      /* pin 9 */
 #define PIN_B_ENC_C2            7u      /* pin 10 */
 
-/* --- UART hacia la ESP32-S3 (puente Wi-Fi) --- */
-#define UART_ESP                uart1
-#define PIN_UART_ESP_TX         4u      /* pin 6 -> GPIO14 de la ESP (GND en pin 8) */
-#define PIN_UART_ESP_RX         5u      /* pin 7 <- GPIO13 de la ESP (ordenes remotas) */
-#define UART_ESP_BAUDIOS        115200u
+/* --- Wi-Fi nativo de la Pico W (CYW43 usa GP23, GP24, GP25 y GP29: no asignarlos) --- */
+#define WIFI_NOMBRE             "cleanbot"  /* nombre DHCP; la IP sale por USB al conectar */
+#define WIFI_UDP_PUERTO         5005u   /* el visor escucha aqui la linea de estado */
+#define WIFI_HOLA_PUERTO        5006u   /* aqui llegan "hola" y "orden:Z" del visor */
+#define WIFI_PC_VIGENTE_MS      3000u   /* sin hola en 3 s se vuelve a la difusion */
+#define WIFI_REINTENTO_MS       10000u  /* sin conexion: se prueba la siguiente red de la lista */
 
 /* Sentido de montaje de cada rueda (+1 adelante con IN1=1, -1 en espejo). */
 #define RUEDA_A_SENTIDO         (+1)

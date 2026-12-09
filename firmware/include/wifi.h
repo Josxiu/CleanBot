@@ -1,4 +1,4 @@
-/* Subsistema Wi-Fi por puente ESP32: estado por UART a la ESP (UDP y HTTP) y ordenes remotas de vuelta. */
+/* Subsistema Wi-Fi nativo de la Pico W (CYW43): estado por UDP, pagina HTTP para el celular y ordenes remotas. */
 #ifndef WIFI_H
 #define WIFI_H
 
@@ -6,16 +6,16 @@
 #include <stdint.h>
 #include "navegacion.h"
 
-/* Inicia la UART con la ESP32 (TX con DMA, RX por sondeo). */
+/* Inicia el chip CYW43 (bloqueante, solo en iniciar()), empieza a conectarse sin esperar y abre UDP y HTTP. */
 bool wifi_iniciar(void);
 
-/* Lee las ordenes recibidas y manda una linea de estado cada WIFI_ENVIO_PERIODO_MS (con flag_wifi). */
+/* Sondea lwIP, revisa la conexion, ejecuta las ordenes recibidas y manda el estado cada WIFI_ENVIO_PERIODO_MS (con flag_wifi). */
 void wifi_atender(void);
 
-/* Funcion que ejecuta cada orden de una letra que llega de la ESP32. */
+/* Funcion que ejecuta cada orden de una letra (B, Z, L, D, C, R, V, A). */
 void wifi_registrar_orden(void (*al_recibir)(char orden));
 
-/* Funcion que recibe la velocidad de la orden M (trama #M120*7E = 120 RPM). */
+/* Funcion que recibe la velocidad de la orden M (orden:M120 = 120 RPM). */
 void wifi_registrar_velocidad(void (*al_recibir)(float rpm));
 
 /* Lecturas de sensores para revisar el carro desde el visor y el celular. */
@@ -29,7 +29,10 @@ typedef struct {
 
 void wifi_actualizar_sensores(const wifi_sensores_t *s);
 
-/* Actualiza los datos que se mandan a la ESP32. */
+/* Actualiza los datos que se mandan por UDP y a la pagina. */
 void wifi_actualizar_estado(const navegacion_estado_t *e);
+
+/* Indica si el enlace Wi-Fi esta activo y con IP. */
+bool wifi_conectado(void);
 
 #endif /* WIFI_H */

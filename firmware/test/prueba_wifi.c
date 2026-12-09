@@ -1,4 +1,4 @@
-/* Prueba del puente Wi-Fi: recorrido simulado (zigzag, ToF, obstaculo, borde, deposito) y ordenes remotas
+/* Prueba del Wi-Fi nativo: recorrido simulado (zigzag, ToF, obstaculo, borde, deposito) y ordenes remotas
  * (D pausa y C continua, velocidad con M y ventilador con V/A; las metas de RPM se ven, las medidas
  * quedan en 0 sin motores). Sensores simulados: choque a los 25 s, borde a los 40 s y fallas del IMU
  * entre los 60 y 66 s para ver el aviso en rojo. */
@@ -183,10 +183,10 @@ static void paso_simulacion(void) {
 static void iniciar(void) {
     stdio_init_all();
     sleep_ms(2000);
-    printf("Prueba Wi-Fi por ESP32: espera una orden (B, Z o L) y simula el zigzag; D detiene, R restablece, C continua, M velocidad, V/A ventilador\n");
+    printf("Prueba Wi-Fi nativo: espera una orden (B, Z o L) y simula el zigzag; D detiene, R restablece, C continua, M velocidad, V/A ventilador\n");
 
     if (!wifi_iniciar()) {
-        printf("ERROR: no hay canal DMA libre para la UART de la ESP32\n");
+        printf("ERROR: no se pudo iniciar el Wi-Fi (chip CYW43, UDP o HTTP)\n");
     }
     wifi_registrar_orden(al_recibir_orden);
     wifi_registrar_velocidad(navegacion_fijar_velocidad);

@@ -29,6 +29,14 @@ pico_sdk_init()
 
 set(OPCIONES_COMPILACION -Wall -Wextra -O2)
 
+# Pagina del celular (web/pagina.html) como arreglo en flash; se regenera al cambiar el .html
+set(PAGINA_FUENTE ${CMAKE_CURRENT_LIST_DIR}/web/pagina.html)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PAGINA_FUENTE})
+file(READ ${PAGINA_FUENTE} PAGINA_HEX HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," PAGINA_HEX "${PAGINA_HEX}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generado/pagina_html.h
+     "/* Generado por CMake desde web/pagina.html: no editar. */\n#include <stdint.h>\nstatic const uint8_t PAGINA_HTML[] = { ${PAGINA_HEX} };\n")
+
 # Libreria comun del CleanBot (se amplía incrementalmente por subsistema)
 add_library(cleanbot_lib STATIC
     src/systick.c
@@ -46,10 +54,10 @@ add_library(cleanbot_lib STATIC
     src/buzzer.c
 )
 target_include_directories(cleanbot_lib PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include)
+target_include_directories(cleanbot_lib PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generado)
 target_link_libraries(cleanbot_lib PUBLIC
     pico_stdlib
-    hardware_uart
-    hardware_dma
+    pico_cyw43_arch_lwip_poll
     hardware_i2c
     hardware_gpio
     hardware_irq
@@ -84,8 +92,12 @@ target_link_libraries(prueba_metro hardware_flash)
 crear_programa(prueba_empuje   test/prueba_empuje.c)
 target_link_libraries(prueba_empuje hardware_flash)
 crear_programa(prueba_giro     test/prueba_giro.c)
-crear_programa(prueba_cyw43    test/prueba_cyw43.c)
-target_link_libraries(prueba_cyw43 pico_cyw43_arch_none)
+# Diagnostico del chip CYW43 sin la libreria del robot (usa pico_cyw43_arch_none, no lwIP)
+add_executable(prueba_cyw43 test/prueba_cyw43.c)
+target_link_libraries(prueba_cyw43 pico_stdlib pico_cyw43_arch_none)
+target_compile_options(prueba_cyw43 PRIVATE ${OPCIONES_COMPILACION})
+pico_enable_stdio_usb(prueba_cyw43 1)
+pico_add_extra_outputs(prueba_cyw43)
 crear_programa(cleanbot        apps/main.c)
 
 # printf por USB no debe bloquear el bucle (el watchdog lo reiniciaria).
