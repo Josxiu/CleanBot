@@ -100,10 +100,10 @@
 #define IMU_SIN_DATOS_MS        1000u   /* andando tanto tiempo sin IMU sana: alerta y pausa */
 #define IMU_VUELVE_MS           500u    /* sana tanto tiempo seguido: se quita la alerta */
 #define IMU_ESPERA_MANIOBRA_MS  5000u   /* tope para terminar con encoders el giro o retroceso en curso */
-#define VEL_LIMPIEZA_RPM        45.0f   /* avance normal (~97 mm/s con rueda de 41 mm); se cambia con la orden M */
+#define VEL_LIMPIEZA_RPM        60.0f   /* avance normal (~129 mm/s con rueda de 41 mm); se cambia con la orden M */
 #define VEL_AVANCE_MIN_RPM      30.0f   /* limites de la orden remota M (velocidad de avance) */
 #define VEL_AVANCE_MAX_RPM      150.0f
-#define VEL_AVANCE_MAX_TOF_RPM  60.0f   /* tope con ToF activo: la zona de frenado baja la velocidad */
+#define VEL_AVANCE_MAX_TOF_RPM  150.0f  /* tope con ToF activo: la zona de frenado baja la velocidad */
 #define VEL_GIRO_RPM            40.0f   /* ~60 grados/s de giro en el sitio */
 #define VEL_GIRO_FINO_RPM       20.0f   /* ~30 grados/s (~1,5 grados/paso) en los ultimos grados */
 #define GIRO_ZONA_LENTA_DEG     20.0f   /* desde aqui baja a VEL_GIRO_FINO_RPM */
@@ -114,9 +114,10 @@
 #define GIRO_TRABADO_MS         1500u   /* ... cada 1,5 s; si no, giro trabado */
 #define GIRO_SIGNO_OPUESTO_DEG  8.0f    /* alejarse 8 grados del objetivo = gira al lado contrario */
 #define PA01_DISTANCIA_MM       2000.0f /* recorrido recto de 2 m para PA-01 (RF-01) */
-#define CARRIL_LARGO_MM         1400.0f /* largo fijo de carril cuando el ToF esta inactivo */
+#define CARRIL_LARGO_MM         2000.0f /* largo fijo de carril cuando el ToF esta inactivo */
 #define CARRIL_TOPE_TOF_MM      5000.0f /* tope de seguridad pared a pared con ToF activo */
 #define CARRIL_PASO_MM          200.0f
+#define ZZ_BLOQUEOS_A_REBOTE    3u      /* bloqueos seguidos de los dos lados: pasa a rebote */
 #define DEPOSITO_TIEMPO_MAX_S   900u    /* 15 min de operacion para aviso de deposito lleno (pruebas) */
 
 /* Comportamiento automatico al terminar la calibracion de la IMU. */
@@ -125,18 +126,18 @@
 #define ARRANQUE_ZIGZAG         2
 #define ARRANQUE_REBOTE         3
 /* Modo de prueba temporal para probar sin el celular; cambiar a ARRANQUE_REPOSO para la entrega final. */
-#define MODO_ARRANQUE           ARRANQUE_REBOTE
+#define MODO_ARRANQUE           ARRANQUE_ZIGZAG
 
 /* --- ToF VL53L0X (RF-02): I2C0 aparte de la IMU --- */
 #define TOF_BUS_I2C             i2c0
 #define TOF_PIN_SDA             0u      /* pin 1 */
 #define TOF_PIN_SCL             1u      /* pin 2 */
 #define TOF_PIN_IRQ             8u      /* pin 11, GPIO1 del modulo (medicion lista) */
-#define TOF_BUS_HZ              400000u
+#define TOF_BUS_HZ              100000u
 
 /* --- Evasion con ToF: cambio de carril reactivo (valores iniciales, ajustar en el chasis) --- */
-#define VEL_TOF_AVANCE_RPM      45.0f   /* avance con ToF activo, lejos de obstaculos */
-#define VEL_SIN_RETORNO_RPM     25.0f   /* sin pared a la vista (8190): avance reducido */
+#define VEL_TOF_AVANCE_RPM      60.0f   /* avance con ToF activo, lejos de obstaculos */
+#define VEL_SIN_RETORNO_RPM     150.0f  /* sin pared a la vista (8190): sin reduccion, va a la velocidad fijada */
 #define VEL_FRENADO_MIN_RPM     20.0f   /* velocidad al final de la zona de frenado */
 #define FRENADO_INICIO_MM       400.0f  /* desde aqui baja la velocidad en linea recta ... */
 #define FRENADO_FIN_MM          150.0f  /* ... hasta VEL_FRENADO_MIN_RPM; a 100 mm para (obstaculo.h) */

@@ -37,6 +37,7 @@ static float tramo_recorrido_mm = 0.0f;
 static float rumbo_meta_deg = 0.0f;
 static float zz_rumbo_carril_deg = 0.0f;    /* rumbo planeado del carril (multiplo de 180 grados) */
 static bool  zz_lado_fijado = false;        /* true tras el primer cambio de carril exitoso */
+static uint32_t zz_bloqueos = 0u;           /* bloqueos seguidos sin lograr cambiar de carril */
 static pausa_origen_t pausa_origen = PAUSA_NORMAL;
 static int   pausa_ev_sentido = 1;
 static bool  pausa_ev_alt = false;
@@ -243,18 +244,7 @@ static void desactivar_tof(void) {
     }
 }
 
-/* Fin normal del zigzag (ultima pared o lateral bloqueado): vuelve a reposo con aviso. */
-static void terminar_recorrido(void) {
-    navegacion_detener();
-    succion_atender(false);                     /* apaga succion sin esperar al paso de 50 ms */
-    rutina_pausada = RUTINA_NINGUNA;
-    est.pausada = false;
-    pausa_origen = PAUSA_NORMAL;
-    pausa_por_imu = false;
-    if (!imu_sin_datos) {
-        est.alerta = ALERTA_RECORRIDO_TERMINADO;
-    }
-}
+static void zigzag_bloqueado(void);
 
 static void comenzar_evasion(void) {
     traccion_detener();
@@ -269,7 +259,7 @@ static void atender_evasion(float ds, bool paso_control, float d_yaw_giro) {
     const evasion_accion_t accion = evasion_atender(&ev, &ultimo_tof, ds, ahora_tof);
     est.fase_evasion = ev.fase;
     if (ev.fase == EV_ABORTO) {
-        terminar_recorrido();
+        zigzag_bloqueado();
         return;
     }
     if (ev.fase == EV_FIN) {
@@ -280,6 +270,7 @@ static void atender_evasion(float ds, bool paso_control, float d_yaw_giro) {
         zz_sentido_giro = -ev.sentido;
         zz_lado_fijado = true;
         zz_fase = ZZ_CARRIL;
+        zz_bloqueos = 0u;                       /* cambio de carril logrado */
         tramo_recorrido_mm = 0.0f;
         est.modo = MODO_LIMPIEZA;
         return;
@@ -334,6 +325,32 @@ static float    rb_retro_mm = 0.0f;
 static float    rb_giro_deg = 0.0f;     /* giro pendiente tras el retroceso (+ izquierda) */
 static float    rb_sentido = 1.0f;      /* +1 izquierda, -1 derecha */
 static uint32_t rb_semilla = 12345u;
+
+/* Los dos lados bloqueados: media vuelta por el mismo carril; si se repite, sigue en rebote. */
+static void zigzag_bloqueado(void) {
+    traccion_detener();
+    reiniciar_giro();
+    ev.fase = EV_INACTIVA;
+    est.fase_evasion = EV_INACTIVA;
+    est.modo = MODO_LIMPIEZA;
+    if (++zz_bloqueos < ZZ_BLOQUEOS_A_REBOTE) {
+        zz_rumbo_carril_deg += 180.0f;
+        zz_sentido_giro = -zz_sentido_giro;     /* sigue avanzando hacia el mismo lado del cuarto */
+        zz_lado_fijado = false;
+        zz_fase = ZZ_ALINEAR;
+        tramo_recorrido_mm = 0.0f;
+        rumbo_meta_deg = zz_rumbo_carril_deg;
+        return;
+    }
+    zz_bloqueos = 0u;
+    rutina = RUTINA_REBOTE;                     /* sin carril libre: limpia rebotando */
+    rb_fase = RB_AVANCE;
+    rb_giros_seguidos = 0u;
+    rb_escapes = 0u;
+    rb_espera_ms = 0u;
+    rb_avance_mm = 0.0f;
+    rumbo_meta_deg = est.yaw_deg;
+}
 
 /* Numero pseudoaleatorio en [0, 1) (generador congruencial). */
 static float azar(void) {
@@ -647,7 +664,7 @@ static void reanudar_zigzag_tras_vacio(void) {
         /* choque o vacio yendo de lado: ese lado cuenta como bloqueado */
         if (bd_fase_ev == EV_GIRO_LATERAL || bd_fase_ev == EV_VERIFICAR_LATERAL || bd_fase_ev == EV_PASO) {
             if (ev.alternativo) {
-                terminar_recorrido();           /* lado bloqueado sin otro lado que probar */
+                zigzag_bloqueado();             /* lado bloqueado sin otro lado que probar */
                 return;
             }
             evasion_iniciar(&ev, zz_rumbo_carril_deg, -ev.sentido, false, ahora_tof);  /* lado opuesto */
@@ -916,6 +933,7 @@ void navegacion_iniciar_zigzag(void) {
     zz_sentido_giro = 1;
     zz_rumbo_carril_deg = 0.0f;
     zz_lado_fijado = false;
+    zz_bloqueos = 0u;
     tramo_recorrido_mm = 0.0f;
     rumbo_meta_deg = 0.0f;
     entrar_modo_rutina();
@@ -1007,9 +1025,7 @@ static void vigilar_imu(bool sana) {
             imu_pasos_sin_datos = 0u;           /* solo cuenta andando */
         } else if (!imu_sin_datos && ++imu_pasos_sin_datos >= IMU_SIN_DATOS_MS / CONTROL_PERIODO_MS) {
             imu_sin_datos = true;
-            est.alerta = ALERTA_IMU;
-            pausa_por_imu = true;
-            pausa_espera_ms = 0u;
+            est.alerta = ALERTA_IMU;            /* sigue andando con el rumbo de los encoders */
         }
     }
     if (!navegacion_andando(est.modo)) {
