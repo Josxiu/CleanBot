@@ -70,7 +70,8 @@ void navegacion_inhibir_arranque(void);
 /* Detiene el movimiento y vuelve a reposo. */
 void navegacion_detener(void);
 
-/* Restablece alertas de seguridad o deposito lleno tras intervencion del usuario. */
+/* Orden R: desde seguridad vuelve a reposo con todo limpio; desde deposito lleno deja la rutina en pausa;
+ * en reposo solo borra alertas y el tiempo de deposito (no quita la pausa). */
 void navegacion_restablecer(void);
 
 /* Ejecuta un paso de estimacion, supervision y control de trayectoria (50 ms). */

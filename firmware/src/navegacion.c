@@ -735,6 +735,7 @@ void navegacion_continuar(void) {
         return;
     }
     reiniciar_borde();
+    giro_vigilado = false;              /* un giro retomado empieza su plazo de progreso de nuevo */
     rutina = rutina_pausada;            /* fase, tramo y rumbo meta siguen como los dejo D */
     rutina_pausada = RUTINA_NINGUNA;
     est.pausada = false;
@@ -778,19 +779,29 @@ void navegacion_detener(void) {
     }
 }
 
+/* R en reposo no borra la pausa (R repetida no cambia nada). Si la causa de la falla sigue
+ * (inclinado, rueda trabada), la supervision la vuelve a detectar. */
 void navegacion_restablecer(void) {
     traccion_detener();
-    if (usar_tof && (est.modo == MODO_SEGURIDAD || !ultimo_tof.permiso)) {
-        return;
-    }
     imu_limpiar_vuelco();
     traccion_limpiar_atasco();
-    rutina = RUTINA_NINGUNA;
-    rutina_pausada = RUTINA_NINGUNA;
-    est.pausada = false;
     tiempo_operacion_ms = 0u;
     est.tiempo_operacion_s = 0u;
     est.alerta = ALERTA_NINGUNA;
+    if (est.modo == MODO_DEPOSITO_LLENO) {
+        est.modo = MODO_REPOSO;                 /* la rutina quedo en pausa al llenarse: C la retoma */
+        return;
+    }
+    if (est.modo == MODO_REPOSO) {
+        return;
+    }
+    rutina = RUTINA_NINGUNA;
+    rutina_pausada = RUTINA_NINGUNA;
+    est.pausada = false;
+    reiniciar_borde();
+    ev.fase = EV_INACTIVA;
+    est.fase_evasion = EV_INACTIVA;
+    giro_vigilado = false;
     est.modo = imu_calibrada() ? MODO_REPOSO : MODO_CALIBRANDO;
 }
 
@@ -858,8 +869,7 @@ void navegacion_atender(void) {
     tiempo_operacion_ms += CONTROL_PERIODO_MS;
     est.tiempo_operacion_s = tiempo_operacion_ms / 1000u;
     if (est.tiempo_operacion_s >= DEPOSITO_TIEMPO_MAX_S) {
-        traccion_detener();
-        rutina = RUTINA_NINGUNA;
+        pausar();                               /* como la orden D: tras R, C sigue donde iba */
         est.modo = MODO_DEPOSITO_LLENO;
         est.alerta = ALERTA_DEPOSITO_LLENO;
         return;
