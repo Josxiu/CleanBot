@@ -182,6 +182,7 @@ static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg
 
 static void reiniciar_borde(void);
 static void pausar(void);
+static void iniciar_retirada(bool choque, unsigned lado);
 
 /* Supervisión rápida: detiene tracción y succión de inmediato (RF-06 < 1 s) y limpia estado. */
 void navegacion_fallo(alerta_t alerta) {
@@ -524,6 +525,10 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
         return;
     }
     if (est.modo == MODO_EVASION) {
+        if (t->valida && t->edad_ms < 100u && t->mm < EVASION_MIN_GIRO_MM) {
+            iniciar_retirada(true, (unsigned)(BORDE_IZQ | BORDE_DER));  /* a menos de 4 cm: como choque de frente */
+            return;
+        }
         atender_evasion(0.0f, false, 0.0f);
         return;
     }

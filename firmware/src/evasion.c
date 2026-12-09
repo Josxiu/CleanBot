@@ -19,13 +19,11 @@ static evasion_accion_t abortar(evasion_t *e) {
 }
 
 /* En el primer cambio de carril prueba el lado opuesto antes de terminar el recorrido. */
-static evasion_accion_t intentar_opuesto(evasion_t *e, const navegacion_tof_t *t,
-                                         bool por_cercana, uint64_t ahora) {
+static evasion_accion_t intentar_opuesto(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora) {
     if (e->alternativo) {
         return abortar(e);
     }
     e->alternativo = true;
-    e->saliendo_cercana = por_cercana;
     e->sentido = -e->sentido;
     e->recorrido = 0.0f;
     e->rumbo_objetivo = e->rumbo_base + 90.0f * (float)e->sentido;
@@ -67,10 +65,6 @@ void evasion_reanudar_retorno(evasion_t *e, float rumbo, int sentido, uint64_t a
     cambiar(e, EV_FRENO_RETORNO, ahora, 0u);
 }
 
-static bool cercana(const navegacion_tof_t *t) {
-    return t->valida && t->edad_ms < 100u && t->mm < EVASION_MIN_GIRO_MM;
-}
-
 /* Dos resultados distintos con permiso, posteriores al asentamiento del giro. */
 static bool confirmar(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora) {
     if (ahora - e->fase_us < EVASION_ASENTAR_US) {
@@ -103,19 +97,6 @@ evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
         || (ahora - e->inicio_us >= EVASION_TOTAL_US)) {
         return abortar(e);
     }
-    if (cercana(t)) {
-        const bool saliendo = e->saliendo_cercana
-                              && (e->fase == EV_FRENO || e->fase == EV_GIRO_LATERAL);
-        if (!saliendo) {
-            if (!e->alternativo && (e->fase == EV_GIRO_LATERAL
-                                    || e->fase == EV_VERIFICAR_LATERAL
-                                    || e->fase == EV_PASO)) {
-                return intentar_opuesto(e, t, true, ahora);
-            }
-            return abortar(e);
-        }
-    }
-
     const uint64_t elapsed = ahora - e->fase_us;
     switch (e->fase) {
         case EV_FRENO:
@@ -139,13 +120,13 @@ evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
                 cambiar(e, EV_PASO, ahora, t->muestras);
             } else if (elapsed >= EVASION_VERIFICAR_US
                        || (elapsed >= EVASION_ASENTAR_US && t->valida && t->mm < TOF_UMBRAL_STOP_MM)) {
-                return intentar_opuesto(e, t, false, ahora);
+                return intentar_opuesto(e, t, ahora);
             }
             return EV_PARAR;
 
         case EV_PASO:
             if (elapsed >= EVASION_PASO_MAX_US || (t->valida && t->mm < TOF_UMBRAL_STOP_MM)) {
-                return intentar_opuesto(e, t, false, ahora);
+                return intentar_opuesto(e, t, ahora);
             }
             if (!t->permiso) {
                 return EV_PARAR;
@@ -176,7 +157,6 @@ evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
 
 void evasion_giro_terminado(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora) {
     if (e->fase == EV_GIRO_LATERAL) {
-        e->saliendo_cercana = false;
         cambiar(e, EV_VERIFICAR_LATERAL, ahora, t->muestras);
     } else if (e->fase == EV_GIRO_RETORNO) {
         cambiar(e, EV_VERIFICAR_RETORNO, ahora, t->muestras);

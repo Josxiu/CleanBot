@@ -140,7 +140,7 @@
 #define FRENADO_INICIO_MM       400.0f  /* desde aqui baja la velocidad en linea recta ... */
 #define FRENADO_FIN_MM          150.0f  /* ... hasta VEL_FRENADO_MIN_RPM; a 100 mm para (obstaculo.h) */
 #define VEL_EVASION_PASO_RPM    30.0f
-#define EVASION_MIN_GIRO_MM     40u     /* mas cerca que esto no se gira: seguridad */
+#define EVASION_MIN_GIRO_MM     40u     /* evadiendo, mas cerca que esto: retirada como choque de frente */
 #define EVASION_ASENTAR_US      150000ull
 #define EVASION_VERIFICAR_US    1500000ull
 #define EVASION_GIRO_MAX_US     10000000ull

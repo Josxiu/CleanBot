@@ -23,7 +23,6 @@ typedef struct {
     float rumbo_base, rumbo_objetivo, recorrido;
     int sentido;
     bool alternativo;
-    bool saliendo_cercana;      /* gira al lado opuesto para alejarse de un obstaculo < 40 mm */
     uint64_t inicio_us, fase_us;
     uint32_t muestra_anterior;
     unsigned libres;
