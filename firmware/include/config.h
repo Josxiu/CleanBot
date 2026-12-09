@@ -155,8 +155,7 @@
 #define REBOTE_MAX_ESCAPES      3u      /* escapes seguidos sin avanzar: seguridad (encerrado) */
 #define REBOTE_ESCAPE_GIRO_DEG  180.0f  /* escape: media vuelta +- REBOTE_ESCAPE_AZAR_DEG */
 #define REBOTE_ESCAPE_AZAR_DEG  30.0f
-#define REBOTE_RETROCESO_MM     50.0f   /* retroceso antes de girar ante un obstaculo del ToF */
-#define REBOTE_ESCAPE_RETRO_MM  150.0f  /* retroceso del escape */
+#define REBOTE_RETROCESO_MM     50.0f   /* retroceso antes de girar ante un obstaculo del ToF o escape */
 #define REBOTE_RETRO_MAX_MS     3000u   /* si no logra retroceder en este tiempo, gira igual */
 #define REBOTE_DUDA_MS          300u    /* lectura invalida suelta: espera antes de tratarla como obstaculo */
 #define REBOTE_ASENTAR_MS       200u    /* quieto tras girar para que el ToF mida de nuevo */

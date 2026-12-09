@@ -334,21 +334,21 @@ static float azar(void) {
 }
 
 /* Obstaculo o bloqueo de giro: elige otro giro (azar, reintento o escape) y retrocede antes de girar.
- * Ante obstaculo ToF nunca retrocede mas de lo avanzado; ante giro trabado retrocede REBOTE_RETROCESO_MM. */
+ * Ante obstaculo ToF normal no retrocede mas de lo avanzado; en escape o giro trabado retrocede REBOTE_RETROCESO_MM. */
 static void rebote_obstaculo(bool por_giro_trabado) {
     traccion_detener();
     reiniciar_giro();
-    float retro = REBOTE_RETROCESO_MM;
+    bool es_escape = false;
     if (++rb_giros_seguidos > REBOTE_GIROS_ESCAPE) {
         if (++rb_escapes > REBOTE_MAX_ESCAPES) {
             navegacion_fallo(ALERTA_EVASION);   /* encerrado: los escapes no encontraron salida */
             return;
         }
+        es_escape = true;
         rb_giros_seguidos = 0u;
         est.escapes++;
         rb_sentido = (azar() < 0.5f) ? 1.0f : -1.0f;
         rb_giro_deg = rb_sentido * (REBOTE_ESCAPE_GIRO_DEG + (2.0f * azar() - 1.0f) * REBOTE_ESCAPE_AZAR_DEG);
-        retro = REBOTE_ESCAPE_RETRO_MM;
     } else if (rb_giros_seguidos == 1u) {
         rb_semilla ^= (uint32_t)ahora_tof;      /* el instante del obstaculo cambia la secuencia */
         rb_sentido = (azar() < 0.5f) ? 1.0f : -1.0f;
@@ -359,7 +359,9 @@ static void rebote_obstaculo(bool por_giro_trabado) {
         }
         rb_giro_deg = rb_sentido * REBOTE_GIRO_REINTENTO_DEG;   /* sigue bloqueado: un poco mas */
     }
-    rb_retro_meta_mm = por_giro_trabado ? REBOTE_RETROCESO_MM : fminf(retro, rb_avance_mm);
+    rb_retro_meta_mm = (por_giro_trabado || es_escape)
+                       ? REBOTE_RETROCESO_MM
+                       : fminf(REBOTE_RETROCESO_MM, rb_avance_mm);
     rb_retro_mm = 0.0f;
     rb_espera_ms = 0u;
     rb_avance_mm = 0.0f;
@@ -576,6 +578,7 @@ static bool en_retirada(void) {
 static void iniciar_retirada(bool choque, unsigned lado) {
     traccion_detener();
     reiniciar_giro();
+    (void)borde_consumir_evento();              /* descarta vacio pendiente viejo; el actual lo vigila ejecutar_retirada */
     if (++bd_seguidas > BORDE_MAX_EVASIONES) {
         navegacion_fallo(choque ? ALERTA_CHOQUE : ALERTA_BORDE);
         return;
@@ -607,7 +610,11 @@ static float giro_retirada(void) {
         return bd_choque ? PARACHOQUES_GIRO_DEG : BORDE_GIRO_DEG;
     }
     /* los dos lados: de frente */
-    return bd_choque ? PARACHOQUES_GIRO_DEG * (float)zz_sentido_giro : BORDE_GIRO_AMBOS_DEG;
+    if (bd_choque) {
+        rb_semilla ^= (uint32_t)ahora_tof ^ tiempo_operacion_ms;
+        return (azar() < 0.5f) ? PARACHOQUES_GIRO_DEG : -PARACHOQUES_GIRO_DEG;
+    }
+    return BORDE_GIRO_AMBOS_DEG;
 }
 
 /* En zigzag el vacio hace de pared: termina el carril y el patron sigue su curso. */
@@ -677,13 +684,17 @@ static void ejecutar_retirada(float ds_paso, float d_yaw_giro) {
 
 /* Reaccion inmediata a un vacio: no espera al paso de control de 50 ms. */
 void navegacion_atender_borde(void) {
-    if (est.modo != MODO_LIMPIEZA && est.modo != MODO_EVASION && est.modo != MODO_ESPERA_TOF) {
-        if (!en_retirada()) {
-            (void)borde_consumir_evento();      /* quieto o en seguridad: nada que evadir */
-        }
-        return;
-    }
     const borde_lado_t lado = borde_consumir_evento();
+    if (en_retirada() && bd_fase == BD_RETROCESO) {
+        if (!bd_choque) {
+            bd_lado |= (unsigned)lado;          /* el otro sensor llego tarde: borde de frente */
+        }
+        return;                                 /* ya va hacia atras; ejecutar_retirada vigila el vacio actual */
+    }
+    if (est.modo != MODO_LIMPIEZA && est.modo != MODO_EVASION && est.modo != MODO_ESPERA_TOF
+        && !en_retirada()) {
+        return;                                 /* quieto o en seguridad: evento ya descartado */
+    }
     if (lado != BORDE_NINGUNO) {
         iniciar_retirada(false, (unsigned)lado);
     }
