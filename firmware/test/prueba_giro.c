@@ -71,7 +71,7 @@ static void paso_control(void) {
     traccion_atender();
     traccion_obtener_estado(&tr);
     giro_enc_deg += (tr.ds_b - tr.ds_a) / ANCHO_MM * GRADOS_POR_RAD;
-    giro_imu_deg += imu_tomar_delta_yaw();
+    giro_imu_deg += imu_tomar_delta_yaw(NULL);
     const float meta = giros[(i_giro < N_GIROS) ? i_giro : 0u];
     const float dir = (meta > 0.0f) ? 1.0f : -1.0f;
 

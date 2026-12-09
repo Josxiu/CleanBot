@@ -21,17 +21,22 @@
 #define SENS_ACEL           16384.0f    /* LSB/g para +-2 g */
 #define SENS_GIRO           65.5f       /* LSB/(grados/s) para +-500 grados/s */
 #define N_BYTES             14u
+#define IMU_REPETIDAS_MAX   3u          /* 3 lecturas iguales seguidas (>= 15 ms): sensor congelado */
 
 volatile bool flag_imu_lista = false;
 
 static bool ocupado = false;
+static bool abortada = false;           /* la lectura en curso se aborto por trabada */
 static bool hay_anterior = false;
 static uint32_t t_pedido_us = 0u;
 static uint32_t t_anterior_us = 0u;
+static uint8_t b_anterior[N_BYTES];     /* ultima lectura distinta */
+static uint32_t repetidas = 0u;         /* lecturas seguidas iguales a b_anterior */
 
 static imu_estado_t est;
 static float bias_gx = 0.0f, bias_gy = 0.0f;
 static float delta_yaw_acum = 0.0f;
+static uint32_t frescas_acum = 0u;      /* muestras integradas desde imu_tomar_delta_yaw */
 static uint32_t cont_vuelco = 0u;
 
 /* Acumuladores de calibracion en reposo */
@@ -109,6 +114,7 @@ static void procesar_calibracion(float ax, float ay, float az, float gx, float g
     angulos_de_acel((float)(calib_sa[0] / n), (float)(calib_sa[1] / n),
                     (float)(calib_sa[2] / n), &est.roll, &est.pitch);
     delta_yaw_acum = 0.0f;
+    frescas_acum = 0u;
     hay_anterior = false;
     cont_vuelco = 0u;
     est.vuelco = false;
@@ -154,9 +160,13 @@ bool imu_iniciar(void) {
     }
 
     memset(&est, 0, sizeof(est));
+    memset(b_anterior, 0, sizeof(b_anterior));
+    repetidas = 0u;
     ocupado = false;
+    abortada = false;
     hay_anterior = false;
     delta_yaw_acum = 0.0f;
+    frescas_acum = 0u;
     cont_vuelco = 0u;
     flag_imu_lista = false;
     reiniciar_acumuladores_calib();
@@ -168,15 +178,50 @@ bool imu_iniciar(void) {
     return true;
 }
 
+/* Vacia la FIFO RX para que no se mezclen bytes de una lectura con los de otra. */
+static void vaciar_rx(i2c_hw_t *hw) {
+    while (hw->rxflr > 0u) {
+        (void)hw->data_cmd;
+    }
+}
+
 void imu_pedir_lectura(void) {
+    i2c_hw_t *hw = i2c_get_hw(BUS_I2C);
     if (ocupado) {
+        const uint32_t espera_us = time_us_32() - t_pedido_us;
+        if (espera_us < IMU_LECTURA_MAX_US) {
+            return;
+        }
+        if (!abortada) {
+            /* Lectura trabada: el I2C manda STOP, vacia la FIFO TX y avisa con TX_ABRT (isr_i2c). */
+            hw->enable = I2C_IC_ENABLE_ENABLE_BITS | I2C_IC_ENABLE_ABORT_BITS;
+            abortada = true;
+            return;
+        }
+        const bool abortando = (hw->enable & I2C_IC_ENABLE_ABORT_BITS) != 0u;
+        if (espera_us < 2u * IMU_LECTURA_MAX_US || (abortando && espera_us < 4u * IMU_LECTURA_MAX_US)) {
+            return;   /* el aborto sigue en curso */
+        }
+        if (abortando) {
+            hw->enable = 0u;   /* ultimo recurso: apagar y prender el bloque vacia las FIFO (tar y mascara se conservan) */
+            hw->enable = I2C_IC_ENABLE_ENABLE_BITS;
+        }
+        /* Sin interrupcion tras el aborto (o tras reiniciar el bloque): se libera a mano. */
+        (void)hw->clr_tx_abrt;   /* la FIFO TX queda bloqueada hasta leerlo */
+        vaciar_rx(hw);
+        est.fallos++;
+        ocupado = false;
+        abortada = false;
         return;
     }
+    if (hw->txflr != 0u || (hw->status & I2C_IC_STATUS_MST_ACTIVITY_BITS)) {
+        return;   /* todavia hay una transferencia en el bus */
+    }
+    vaciar_rx(hw);
     ocupado = true;
     t_pedido_us = time_us_32();
 
     /* 15 comandos en la FIFO TX (capacidad 16): registro inicial + 14 lecturas. */
-    i2c_hw_t *hw = i2c_get_hw(BUS_I2C);
     hw->data_cmd = REG_ACCEL_XOUT_H;
     for (uint32_t i = 0u; i < N_BYTES; i++) {
         uint32_t cmd = I2C_IC_DATA_CMD_CMD_BITS;
@@ -196,19 +241,29 @@ bool imu_atender(void) {
     }
     ocupado = false;
 
+    /* Lectura fallida o abortada: no se integra, pero se conserva la referencia de tiempo
+     * y la siguiente buena integra el hueco con su dt real (si es menor que IMU_DT_MAX_S). */
     i2c_hw_t *hw = i2c_get_hw(BUS_I2C);
-    if (hw->rxflr != N_BYTES) {
-        while (hw->rxflr > 0u) {
-            (void)hw->data_cmd;
-        }
+    if (abortada || hw->rxflr != N_BYTES) {
+        vaciar_rx(hw);
+        abortada = false;
         est.fallos++;
-        hay_anterior = false;
         return false;
     }
 
     uint8_t b[N_BYTES];
     for (uint32_t i = 0u; i < N_BYTES; i++) {
         b[i] = (uint8_t)hw->data_cmd;
+    }
+    /* Repetir los mismos 14 bytes una o dos veces es normal (relojes distintos); 3 seguidas = congelado. */
+    if (memcmp(b, b_anterior, N_BYTES) == 0) {
+        if (++repetidas >= IMU_REPETIDAS_MAX) {
+            est.fallos++;
+            return false;
+        }
+    } else {
+        repetidas = 0u;
+        memcpy(b_anterior, b, N_BYTES);
     }
 
     const float ax = unir_int16(b[0], b[1]) / SENS_ACEL;
@@ -236,6 +291,7 @@ bool imu_atender(void) {
         const float dt = (float)(t_pedido_us - t_anterior_us) * 1e-6f;
         if (dt > 0.0f && dt < IMU_DT_MAX_S) {
             delta_yaw_acum += (float)IMU_YAW_SENTIDO * est.gz * dt;
+            frescas_acum++;
 
             /* Roll y pitch solo para deteccion de vuelco (> 45 grados). */
             const float roll_gir = est.roll + est.gx * dt;
@@ -273,13 +329,18 @@ void imu_recalibrar(void) {
     est.vuelco = false;
     cont_vuelco = 0u;
     delta_yaw_acum = 0.0f;
+    frescas_acum = 0u;
     hay_anterior = false;
     reiniciar_acumuladores_calib();
 }
 
-float imu_tomar_delta_yaw(void) {
+float imu_tomar_delta_yaw(uint32_t *frescas) {
     const float d = delta_yaw_acum;
+    if (frescas != NULL) {
+        *frescas = frescas_acum;
+    }
     delta_yaw_acum = 0.0f;
+    frescas_acum = 0u;
     return d;
 }
 

@@ -655,7 +655,7 @@ void navegacion_reiniciar_pose(void) {
     est.yaw_deg = 0.0f;
     est.kalman_p = 1.0f;
     yaw_anterior = 0.0f;
-    (void)imu_tomar_delta_yaw();
+    (void)imu_tomar_delta_yaw(NULL);
 }
 
 void navegacion_iniciar_recta(float distancia_mm) {
@@ -801,7 +801,7 @@ void navegacion_restablecer(void) {
 void navegacion_atender(void) {
     traccion_estado_t tr;
     traccion_obtener_estado(&tr);
-    const float d_yaw_imu = imu_tomar_delta_yaw();
+    const float d_yaw_imu = imu_tomar_delta_yaw(NULL);
 
     if (est.modo == MODO_SEGURIDAD || est.modo == MODO_DEPOSITO_LLENO) {
         traccion_detener();

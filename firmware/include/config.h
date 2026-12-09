@@ -12,6 +12,7 @@
 #define PIN_I2C_SCL             27u
 #define BUS_I2C_HZ              100000u
 #define BUS_TIMEOUT_US          5000u
+#define IMU_LECTURA_MAX_US      20000u  /* lectura sin terminar tras 20 ms: se aborta (normal ~1,7 ms) */
 
 /* --- IMU MPU-6500 (direccion fija 0x68, WHO_AM_I = 0x70) --- */
 #define MPU_DIR                 0x68u

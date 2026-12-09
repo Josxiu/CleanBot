@@ -16,13 +16,14 @@ typedef struct {
     bool  calibrada;
     bool  vuelco;               /* true si |roll| o |pitch| supera 45 grados */
     uint32_t muestras;          /* total de lecturas validas */
-    uint32_t fallos;            /* total de lecturas abortadas o incompletas */
+    uint32_t fallos;            /* lecturas abortadas, incompletas o congeladas (3.a repetida seguida en adelante) */
 } imu_estado_t;
 
 /* Configura I2C1 a 100 kHz, verifica WHO_AM_I = 0x70 y activa la IRQ del bus. */
 bool imu_iniciar(void);
 
-/* Inicia una lectura no bloqueante de 14 bytes (llamar desde main, nunca en ISR). */
+/* Inicia una lectura no bloqueante de 14 bytes (llamar desde main, nunca en ISR);
+ * si la anterior lleva IMU_LECTURA_MAX_US sin terminar, la aborta. */
 void imu_pedir_lectura(void);
 
 /* Vacia la FIFO RX y actualiza calibracion, roll/pitch, gz y vuelco. */
@@ -31,8 +32,9 @@ bool imu_atender(void);
 /* Reinicia la calibracion del giroscopio (el robot debe estar quieto). */
 void imu_recalibrar(void);
 
-/* Devuelve el giro acumulado en Z (grados) desde la ultima consulta y lo pone en 0. */
-float imu_tomar_delta_yaw(void);
+/* Devuelve el giro acumulado en Z (grados) desde la ultima consulta y lo pone en 0;
+ * en frescas (puede ser NULL) deja cuantas muestras nuevas se integraron (~10 cada 50 ms). */
+float imu_tomar_delta_yaw(uint32_t *frescas);
 
 /* Indica si ya termino la calibracion inicial. */
 bool imu_calibrada(void);

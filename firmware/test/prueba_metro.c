@@ -172,7 +172,7 @@ static void paso_control(void) {
     traccion_obtener_estado(&tr);
     dist_a_mm += tr.ds_a;
     dist_b_mm += tr.ds_b;
-    yaw_deg += imu_tomar_delta_yaw();   /* ya trae el signo IMU_YAW_SENTIDO */
+    yaw_deg += imu_tomar_delta_yaw(NULL);   /* ya trae el signo IMU_YAW_SENTIDO */
     const float dist = 0.5f * (dist_a_mm + dist_b_mm);
     const bool choque = boton_esta_presionado(&choque_izq) || boton_esta_presionado(&choque_der);
 
