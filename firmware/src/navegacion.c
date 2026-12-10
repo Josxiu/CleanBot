@@ -1,4 +1,6 @@
-/* Subsistema de navegacion: Kalman 1D en grados, odometria y modos basicos. */
+/** @file navegacion.c
+ * @brief Subsistema de navegacion: Kalman 1D en grados, odometria y modos basicos.
+ */
 #include "navegacion.h"
 #include "borde.h"
 #include "config.h"
@@ -30,14 +32,14 @@ static float yaw_anterior = 0.0f;
 static uint32_t tiempo_operacion_ms = 0u;
 
 static rutina_t rutina = RUTINA_NINGUNA;
-static rutina_t rutina_pausada = RUTINA_NINGUNA;   /* la que pauso D; C la retoma */
+static rutina_t rutina_pausada = RUTINA_NINGUNA;   /**< la que pauso D; C la retoma */
 static zigzag_fase_t zz_fase = ZZ_CARRIL;
 static float tramo_meta_mm = 0.0f;
 static float tramo_recorrido_mm = 0.0f;
 static float rumbo_meta_deg = 0.0f;
-static float zz_rumbo_carril_deg = 0.0f;    /* rumbo planeado del carril (multiplo de 180 grados) */
-static bool  zz_lado_fijado = false;        /* true tras el primer cambio de carril exitoso */
-static uint32_t zz_bloqueos = 0u;           /* bloqueos seguidos sin lograr cambiar de carril */
+static float zz_rumbo_carril_deg = 0.0f;    /**< rumbo planeado del carril (multiplo de 180 grados) */
+static bool  zz_lado_fijado = false;        /**< true tras el primer cambio de carril exitoso */
+static uint32_t zz_bloqueos = 0u;           /**< bloqueos seguidos sin lograr cambiar de carril */
 static pausa_origen_t pausa_origen = PAUSA_NORMAL;
 static int   pausa_ev_sentido = 1;
 static bool  pausa_ev_alt = false;
@@ -46,17 +48,17 @@ static bool usar_tof;
 static navegacion_tof_t ultimo_tof;
 static evasion_t ev;
 static uint64_t ahora_tof, inicio_espera;
-static int   zz_sentido_giro = 1;       /* +1 izquierda, -1 derecha */
-static bool  arranque_inhibido = false; /* true tras reinicio por watchdog */
-static float vel_avance_rpm = VEL_LIMPIEZA_RPM; /* avance en carriles, ajustable con la orden M */
+static int   zz_sentido_giro = 1;       /**< +1 izquierda, -1 derecha */
+static bool  arranque_inhibido = false; /**< true tras reinicio por watchdog */
+static float vel_avance_rpm = VEL_LIMPIEZA_RPM; /**< avance en carriles, ajustable con la orden M */
 
-/* Salud de la IMU por paso: 1 s sin datos andando pausa al terminar la maniobra en curso. */
-static uint32_t imu_pasos_sin_datos = 0u;   /* pasos seguidos sin IMU sana, andando */
-static uint32_t imu_pasos_sana = 0u;        /* pasos seguidos con IMU sana mientras dura la alerta */
-static bool     imu_sin_datos = false;      /* enclavado: ignora B, Z, L y C hasta que vuelva */
-static bool     pausa_por_imu = false;      /* falta pausar al terminar la maniobra en curso */
-static uint32_t pausa_espera_ms = 0u;       /* tiempo esperando el fin de esa maniobra */
-static bool     imu_sana_previa = false;    /* el paso anterior tuvo IMU sana */
+/** Salud de la IMU por paso: 1 s sin datos andando activa la alerta y el rumbo sigue con los encoders. */
+static uint32_t imu_pasos_sin_datos = 0u;   /**< pasos seguidos sin IMU sana, andando */
+static uint32_t imu_pasos_sana = 0u;        /**< pasos seguidos con IMU sana mientras dura la alerta */
+static bool     imu_sin_datos = false;      /**< enclavado: ignora B, Z, L y C hasta que vuelva */
+static bool     pausa_por_imu = false;      /**< falta pausar al terminar la maniobra en curso */
+static uint32_t pausa_espera_ms = 0u;       /**< tiempo esperando el fin de esa maniobra */
+static bool     imu_sana_previa = false;    /**< el paso anterior tuvo IMU sana */
 
 static float limitar(float x, float min_v, float max_v) {
     if (x < min_v) {
@@ -68,14 +70,14 @@ static float limitar(float x, float min_v, float max_v) {
     return x;
 }
 
-/* Mantiene el avance recto corrigiendo el desvio respecto a rumbo_meta_deg. */
+/** Mantiene el avance recto corrigiendo el desvio respecto a rumbo_meta_deg. */
 static void comandar_recto(float rpm_base) {
     const float error_deg = rumbo_meta_deg - est.yaw_deg;
     const float corr = limitar(K_RUMBO * error_deg, -CORR_RUMBO_MAX, CORR_RUMBO_MAX);
     traccion_fijar_metas(rpm_base - corr, rpm_base + corr);
 }
 
-/* Velocidad de avance: la fijada (orden M), menor si el ToF no ve pared y en la zona de frenado. */
+/** Velocidad de avance: la fijada (orden M), menor si el ToF no ve pared y en la zona de frenado. */
 static float vel_avance(void) {
     if (!usar_tof) {
         return vel_avance_rpm;
@@ -99,7 +101,7 @@ typedef enum {
     GIRO_OPUESTO
 } giro_resultado_t;
 
-/* Vigilancia del giro en curso: objetivo, avance acumulado y pasos sin progresar. */
+/** Vigilancia del giro en curso: objetivo, avance acumulado y pasos sin progresar. */
 static float giro_objetivo = 0.0f;
 static float giro_avance_deg = 0.0f;
 static uint32_t giro_pasos_sin_progreso = 0u;
@@ -112,7 +114,7 @@ static void reiniciar_giro(void) {
     giro_pasos_sin_progreso = 0u;
 }
 
-/* Unico control de giro (rebote, borde, choque, zigzag y evasion), con zona lenta al final.
+/** Unico control de giro (rebote, borde, choque, zigzag y evasion), con zona lenta al final.
  * d_yaw_vigilancia es del giroscopio si su giro es valido; si no, de los encoders. */
 static giro_resultado_t comandar_giro(float d_yaw_vigilancia) {
     const float error_deg = rumbo_meta_deg - est.yaw_deg;
@@ -149,7 +151,7 @@ static giro_resultado_t comandar_giro(float d_yaw_vigilancia) {
     return GIRO_EN_CURSO;
 }
 
-/* Filtro de Kalman 1D en grados (prediccion: giroscopio Z; actualizacion: encoders).
+/** Filtro de Kalman 1D en grados (prediccion: giroscopio Z; actualizacion: encoders).
  * Sin giro valido del giroscopio el paso usa solo los encoders; con patinaje, solo el giroscopio. */
 static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg, bool giro_imu_valido) {
     /* Prediccion con el incremento del giroscopio Z */
@@ -186,7 +188,7 @@ static void pausar(void);
 static void iniciar_retirada(bool choque, unsigned lado);
 static void atender_atasco(void);
 
-/* Supervisión rápida: detiene tracción y succión de inmediato (RF-06 < 1 s) y limpia estado. */
+/** Supervisión rápida: detiene tracción y succión de inmediato (RF-06 < 1 s) y limpia estado. */
 void navegacion_fallo(alerta_t alerta) {
     traccion_detener();
     succion_atender(false);
@@ -214,7 +216,7 @@ void navegacion_activar_tof(void) {
     ultimo_tof = (navegacion_tof_t){ .estado = TOF_SIN_DATOS };
 }
 
-/* Falla del ToF: el robot sigue sin el (zigzag por distancia fija) y queda la alerta. */
+/** Falla del ToF: el robot sigue sin el (zigzag por distancia fija) y queda la alerta. */
 static void desactivar_tof(void) {
     usar_tof = false;
     est.tof_activo = false;
@@ -307,7 +309,7 @@ static void atender_evasion(float ds, bool paso_control, float d_yaw_giro) {
     }
 }
 
-/* ---- Rebote: avanza sin parar; ante un obstaculo retrocede un poco y gira al azar ---- */
+/** ---- Rebote: avanza sin parar; ante un obstaculo retrocede un poco y gira al azar ---- */
 typedef enum {
     RB_AVANCE = 0,
     RB_DUDA,        /* lectura invalida suelta: quieto esperando una lectura buena */
@@ -317,17 +319,17 @@ typedef enum {
 } rebote_fase_t;
 
 static rebote_fase_t rb_fase = RB_AVANCE;
-static uint32_t rb_giros_seguidos = 0u; /* giros sin haber avanzado REBOTE_REARME_MM */
-static uint32_t rb_escapes = 0u;        /* escapes sin haber avanzado REBOTE_REARME_MM */
-static uint32_t rb_espera_ms = 0u;      /* tiempo en la fase actual (duda, retroceso o espera) */
-static float    rb_avance_mm = 0.0f;    /* avance desde el ultimo giro */
+static uint32_t rb_giros_seguidos = 0u; /**< giros sin haber avanzado REBOTE_REARME_MM */
+static uint32_t rb_escapes = 0u;        /**< escapes sin haber avanzado REBOTE_REARME_MM */
+static uint32_t rb_espera_ms = 0u;      /**< tiempo en la fase actual (duda, retroceso o espera) */
+static float    rb_avance_mm = 0.0f;    /**< avance desde el ultimo giro */
 static float    rb_retro_meta_mm = 0.0f;
 static float    rb_retro_mm = 0.0f;
-static float    rb_giro_deg = 0.0f;     /* giro pendiente tras el retroceso (+ izquierda) */
-static float    rb_sentido = 1.0f;      /* +1 izquierda, -1 derecha */
+static float    rb_giro_deg = 0.0f;     /**< giro pendiente tras el retroceso (+ izquierda) */
+static float    rb_sentido = 1.0f;      /**< +1 izquierda, -1 derecha */
 static uint32_t rb_semilla = 12345u;
 
-/* Los dos lados bloqueados: media vuelta por el mismo carril; si se repite, sigue en rebote. */
+/** Los dos lados bloqueados: media vuelta por el mismo carril; si se repite, sigue en rebote. */
 static void zigzag_bloqueado(void) {
     traccion_detener();
     reiniciar_giro();
@@ -353,13 +355,13 @@ static void zigzag_bloqueado(void) {
     rumbo_meta_deg = est.yaw_deg;
 }
 
-/* Numero pseudoaleatorio en [0, 1) (generador congruencial). */
+/** Numero pseudoaleatorio en [0, 1) (generador congruencial). */
 static float azar(void) {
     rb_semilla = rb_semilla * 1664525u + 1013904223u;
     return (float)(rb_semilla >> 8) / 16777216.0f;
 }
 
-/* Obstaculo o bloqueo de giro: elige otro giro (azar, reintento o escape) y retrocede antes de girar.
+/** Obstaculo o bloqueo de giro: elige otro giro (azar, reintento o escape) y retrocede antes de girar.
  * Ante obstaculo ToF normal no retrocede mas de lo avanzado; en escape o giro trabado retrocede REBOTE_RETROCESO_MM. */
 static void rebote_obstaculo(bool por_giro_trabado) {
     traccion_detener();
@@ -395,7 +397,7 @@ static void rebote_obstaculo(bool por_giro_trabado) {
     rb_fase = RB_RETROCESO;
 }
 
-/* Sin permiso del ToF: obstaculo real gira; lectura invalida suelta solo espera. */
+/** Sin permiso del ToF: obstaculo real gira; lectura invalida suelta solo espera. */
 static void rebote_sin_permiso(void) {
     traccion_detener();
     reiniciar_giro();
@@ -407,7 +409,7 @@ static void rebote_sin_permiso(void) {
     }
 }
 
-/* Un paso (50 ms) del rebote. Girar en el sitio no necesita permiso del ToF; avanzar si. */
+/** Un paso (50 ms) del rebote. Girar en el sitio no necesita permiso del ToF; avanzar si. */
 static void ejecutar_rebote(float ds_paso, float d_yaw_giro) {
     switch (rb_fase) {
         case RB_DUDA:
@@ -475,7 +477,7 @@ static void ejecutar_rebote(float ds_paso, float d_yaw_giro) {
     }
 }
 
-/* Resuelve la espera del ToF ante un obstaculo, sin apagar el ToF. */
+/** Resuelve la espera del ToF ante un obstaculo, sin apagar el ToF. */
 static void espera_tof_como_obstaculo(void) {
     if (rutina == RUTINA_ZIGZAG) {
         comenzar_evasion();
@@ -581,22 +583,22 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
     }
 }
 
-/* ---- Retirada ante un vacio (sensores anticaida) o un choque (parachoques) ---- */
+/** ---- Retirada ante un vacio (sensores anticaida) o un choque (parachoques) ---- */
 typedef enum {
     BD_RETROCESO = 0,
     BD_GIRO
 } borde_fase_t;
 
 static borde_fase_t bd_fase = BD_RETROCESO;
-static float    bd_retro_mm = 0.0f;     /* distancia retrocedida en la evasion actual */
-static bool     bd_choque = false;      /* true: la retirada viene del parachoques */
-static unsigned bd_lado = 0u;           /* bits de borde_lado_t: lados del vacio o del contacto */
-static float    bd_rumbo_plan = 0.0f;   /* rumbo de la rutina al detectar el vacio */
-static uint32_t bd_tiempo_ms = 0u;      /* duracion de la evasion actual */
-static uint32_t bd_seguidas = 0u;       /* evasiones sin avanzar BORDE_REARME_MM entre ellas */
-static bool     bd_por_atasco = false;  /* la retirada en curso la pidio un atasco */
-static float    bd_avance_mm = 0.0f;    /* avance acumulado desde la ultima evasion */
-static evasion_fase_t bd_fase_ev = EV_INACTIVA; /* fase del cambio de carril que interrumpio la retirada */
+static float    bd_retro_mm = 0.0f;     /**< distancia retrocedida en la evasion actual */
+static bool     bd_choque = false;      /**< true: la retirada viene del parachoques */
+static unsigned bd_lado = 0u;           /**< bits de borde_lado_t: lados del vacio o del contacto */
+static float    bd_rumbo_plan = 0.0f;   /**< rumbo de la rutina al detectar el vacio */
+static uint32_t bd_tiempo_ms = 0u;      /**< duracion de la evasion actual */
+static uint32_t bd_seguidas = 0u;       /**< evasiones sin avanzar BORDE_REARME_MM entre ellas */
+static bool     bd_por_atasco = false;  /**< la retirada en curso la pidio un atasco */
+static float    bd_avance_mm = 0.0f;    /**< avance acumulado desde la ultima evasion */
+static evasion_fase_t bd_fase_ev = EV_INACTIVA; /**< fase del cambio de carril que interrumpio la retirada */
 
 static void reiniciar_borde(void) {
     bd_fase = BD_RETROCESO;
@@ -614,7 +616,7 @@ static bool en_retirada(void) {
     return est.modo == MODO_BORDE || est.modo == MODO_CHOQUE;
 }
 
-/* Frena de inmediato, mantiene el rumbo actual y retrocede; el giro se decide al terminar. */
+/** Frena de inmediato, mantiene el rumbo actual y retrocede; el giro se decide al terminar. */
 static void iniciar_retirada(bool choque, unsigned lado) {
     traccion_detener();
     reiniciar_giro();
@@ -642,7 +644,7 @@ static void iniciar_retirada(bool choque, unsigned lado) {
     comandar_recto(-VEL_RETROCESO_RPM);
 }
 
-/* Atasco (RF-06): para de inmediato; andando en una rutina, retrocede y gira para zafarse
+/** Atasco (RF-06): para de inmediato; andando en una rutina, retrocede y gira para zafarse
  * como ante un choque de frente; tras BORDE_MAX_EVASIONES seguidas sin avanzar, seguridad. */
 static void atender_atasco(void) {
     traccion_detener();
@@ -657,7 +659,7 @@ static void atender_atasco(void) {
     bd_por_atasco = false;
 }
 
-/* Giro tras la retirada: se aleja del lado tocado (+ izquierda, - derecha). */
+/** Giro tras la retirada: se aleja del lado tocado (+ izquierda, - derecha). */
 static float giro_retirada(void) {
     if (bd_lado == BORDE_IZQ) {
         return bd_choque ? -PARACHOQUES_GIRO_DEG : -BORDE_GIRO_DEG;
@@ -673,7 +675,7 @@ static float giro_retirada(void) {
     return BORDE_GIRO_AMBOS_DEG;
 }
 
-/* En zigzag el vacio hace de pared: termina el carril y el patron sigue su curso. */
+/** En zigzag el vacio hace de pared: termina el carril y el patron sigue su curso. */
 static void reanudar_zigzag_tras_vacio(void) {
     reiniciar_giro();
     est.modo = MODO_LIMPIEZA;
@@ -710,7 +712,7 @@ static void reanudar_zigzag_tras_vacio(void) {
     }
 }
 
-/* Un paso (50 ms) de la retirada: retroceder hasta ver piso y luego girar alejandose. */
+/** Un paso (50 ms) de la retirada: retroceder hasta ver piso y luego girar alejandose. */
 static void ejecutar_retirada(float ds_paso, float d_yaw_giro) {
     bd_tiempo_ms += CONTROL_PERIODO_MS;
     if (bd_tiempo_ms >= BORDE_EVASION_TIMEOUT_MS) {
@@ -754,7 +756,7 @@ static void ejecutar_retirada(float ds_paso, float d_yaw_giro) {
     }
 }
 
-/* Reaccion inmediata a un vacio: no espera al paso de control de 50 ms. */
+/** Reaccion inmediata a un vacio: no espera al paso de control de 50 ms. */
 void navegacion_atender_borde(void) {
     const borde_lado_t lado = borde_consumir_evento();
     if (en_retirada() && bd_fase == BD_RETROCESO) {
@@ -772,7 +774,7 @@ void navegacion_atender_borde(void) {
     }
 }
 
-/* Reaccion inmediata a un contacto del parachoques (izq/der: pulsaciones nuevas de este tick). */
+/** Reaccion inmediata a un contacto del parachoques (izq/der: pulsaciones nuevas de este tick). */
 void navegacion_atender_parachoques(bool izq, bool der) {
     const unsigned lado = (izq ? (unsigned)BORDE_IZQ : 0u) | (der ? (unsigned)BORDE_DER : 0u);
     if (lado == 0u) {
@@ -899,7 +901,7 @@ void navegacion_reiniciar_pose(void) {
     (void)imu_tomar_delta_yaw(NULL);
 }
 
-/* Arranca la rutina en limpieza si el ToF da permiso, o en espera si falta permiso temporal. */
+/** Arranca la rutina en limpieza si el ToF da permiso, o en espera si falta permiso temporal. */
 static void entrar_modo_rutina(void) {
     if (est.alerta == ALERTA_RECORRIDO_TERMINADO || est.alerta == ALERTA_TOF) {
         est.alerta = usar_tof ? ALERTA_NINGUNA : ALERTA_TOF;    /* si el ToF falla, desactivar_tof la pone */
@@ -979,7 +981,7 @@ void navegacion_iniciar_rebote(void) {
     entrar_modo_rutina();
 }
 
-/* Orden D: detiene y guarda la rutina en curso (y si estaba evadiendo o retirandose) para C. */
+/** Orden D: detiene y guarda la rutina en curso (y si estaba evadiendo o retirandose) para C. */
 static void pausar(void) {
     const rutina_t en_curso = rutina;
     const modo_t modo_prev = est.modo;
@@ -1007,7 +1009,7 @@ static void pausar(void) {
     }
 }
 
-/* Giro o retroceso en curso que se deja terminar con los encoders si falta la IMU. */
+/** Giro o retroceso en curso que se deja terminar con los encoders si falta la IMU. */
 static bool en_maniobra(void) {
     if (en_retirada()) {
         return true;                            /* retroceso y giro tras un borde o un choque */
@@ -1025,7 +1027,7 @@ static bool en_maniobra(void) {
            && (zz_fase == ZZ_ALINEAR || zz_fase == ZZ_GIRO_1 || zz_fase == ZZ_GIRO_2);
 }
 
-/* Alerta tras IMU_SIN_DATOS_MS sin IMU sana andando; se quita tras IMU_VUELVE_MS sana. */
+/** Alerta tras IMU_SIN_DATOS_MS sin IMU sana andando; se quita tras IMU_VUELVE_MS sana. */
 static void vigilar_imu(bool sana) {
     if (sana) {
         imu_pasos_sin_datos = 0u;
@@ -1154,7 +1156,7 @@ void navegacion_detener(void) {
     }
 }
 
-/* R en reposo no borra la pausa (R repetida no cambia nada). Si la causa de la falla sigue
+/** R en reposo no borra la pausa (R repetida no cambia nada). Si la causa de la falla sigue
  * (inclinado, rueda trabada), la supervision la vuelve a detectar. */
 void navegacion_restablecer(void) {
     traccion_detener();

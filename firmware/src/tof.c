@@ -1,4 +1,6 @@
-/* Servicio ToF VL53L0X: une distancia (I2C0 por IRQ), obstaculo y GP8 (GPIO1). */
+/** @file tof.c
+ * @brief Servicio ToF VL53L0X: une distancia (I2C0 por IRQ), obstaculo y GP8 (GPIO1).
+ */
 #include "tof.h"
 
 #include <string.h>
@@ -8,7 +10,7 @@
 
 #define CONSULTA_NIVEL_US   5000u
 
-/* Bandera levantada por isr_tof_gpio (flanco de bajada en GP8). */
+/** Bandera levantada por isr_tof_gpio (flanco de bajada en GP8). */
 volatile bool flag_tof_dato = false;
 
 static distancia_t sensor;
@@ -20,7 +22,7 @@ static uint64_t ultima_consulta_us = 0u;
 static bool iniciado = false;
 static bool intento = false;
 
-/* ISR raw para GP8 (compatible con las ISR de encoders en IO_IRQ_BANK0). */
+/** ISR raw para GP8 (compatible con las ISR de encoders en IO_IRQ_BANK0). */
 static void isr_tof_gpio(void) {
     const uint32_t eventos = gpio_get_irq_event_mask(cfg.irq);
     if ((eventos & GPIO_IRQ_EDGE_FALL) != 0u) {

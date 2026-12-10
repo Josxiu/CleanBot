@@ -1,11 +1,13 @@
-/* Subsistema anticaida: 2 x MH Sensor Series (LM393, salida digital) bajo el chasis. */
+/** @file borde.c
+ * @brief Subsistema anticaida: 2 x MH Sensor Series (LM393, salida digital) bajo el chasis.
+ */
 #include "borde.h"
 #include "config.h"
 
 #include "pico/stdlib.h"
 #include "hardware/gpio.h"
 
-/* Muestras consecutivas necesarias para cambiar el estado filtrado (a PERIODO_BASE_MS cada una). */
+/** Muestras consecutivas necesarias para cambiar el estado filtrado (a PERIODO_BASE_MS cada una). */
 #define MUESTRAS_VACIO  ((BORDE_CONFIRMA_VACIO_MS + PERIODO_BASE_MS - 1u) / PERIODO_BASE_MS)
 #define MUESTRAS_PISO   ((BORDE_CONFIRMA_PISO_MS + PERIODO_BASE_MS - 1u) / PERIODO_BASE_MS)
 
@@ -18,7 +20,7 @@ typedef struct {
 } sensor_t;
 
 static sensor_t izq, der;
-static uint8_t pendiente = 0u;      /* bits de borde_lado_t con un piso -> vacio sin consumir */
+static uint8_t pendiente = 0u;      /**< bits de borde_lado_t con un piso -> vacio sin consumir */
 
 static void iniciar_pin(sensor_t *s, unsigned pin) {
     s->pin = pin;
@@ -36,12 +38,12 @@ static void iniciar_pin(sensor_t *s, unsigned pin) {
 #endif
 }
 
-/* El modulo entrega OUT = BORDE_NIVEL_VACIO cuando no recibe reflejo (no hay piso). */
+/** El modulo entrega OUT = BORDE_NIVEL_VACIO cuando no recibe reflejo (no hay piso). */
 static bool leer_vacio(unsigned pin) {
     return (gpio_get(pin) ? 1u : 0u) == BORDE_NIVEL_VACIO;
 }
 
-/* Filtro por conteo: cambiar de estado exige N muestras seguidas distintas del estado actual.
+/** Filtro por conteo: cambiar de estado exige N muestras seguidas distintas del estado actual.
  * Confirmar vacio es rapido (10 ms); volver a piso es lento (50 ms) para no reanudar por un rebote. */
 static void filtrar(sensor_t *s, uint8_t bit) {
     s->crudo = leer_vacio(s->pin);

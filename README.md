@@ -105,3 +105,6 @@ CleanBot/
 3. Con el PC en la misma red, correr `python herramientas/trayectoria_udp.py` para ver la trayectoria y guardar el CSV, o abrir `http://cleanbot.local/` en el celular (si el celular no resuelve `.local`, usar la IP que la Pico imprime por USB).
 4. Al encender, la Pico calibra la IMU (quieta unos segundos). Órdenes remotas (desde el visor o la página): **Z** zigzag (usado en la prueba PA-01), **B** rebote, **L** línea recta 2 m, **D** pausar, **C** continuar, **R** restablecer, **V**/**A** permitir/apagar ventilador y **M\<rpm\>** velocidad de avance. Temporalmente `MODO_ARRANQUE` en `config.h` está en `ARRANQUE_ZIGZAG` para pruebas sin celular (para la entrega final pasa a `ARRANQUE_REPOSO`).
 
+## Documentación del código
+
+El firmware está documentado con comentarios en formato Doxygen: cada archivo tiene una descripción breve y cada función, estructura y constante pública tiene su comentario. Para generar la documentación en HTML se instala Doxygen y se ejecuta `doxygen Doxyfile` dentro de `firmware/`. El resultado queda en `firmware/doc/html/index.html`.

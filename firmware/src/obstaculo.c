@@ -1,4 +1,6 @@
-/* Logica independiente del SDK: decision de obstaculo, mediana de 3, histeresis y vigencia. */
+/** @file obstaculo.c
+ * @brief Logica independiente del SDK: decision de obstaculo, mediana de 3, histeresis y vigencia.
+ */
 #include "obstaculo.h"
 #include <string.h>
 

@@ -1,4 +1,6 @@
-/* Microinterruptores (parachoques y, mas adelante, boton START/STOP) leidos por polling. */
+/** @file microinterruptores.c
+ * @brief Microinterruptores (parachoques y, mas adelante, boton START/STOP) leidos por polling.
+ */
 #include "microinterruptores.h"
 
 #include "hardware/gpio.h"
@@ -20,7 +22,7 @@ void boton_iniciar(boton_t *b, unsigned pin, bool nivel_activo, uint8_t umbral_t
     b->presionado = leer_pulsado(b);
 }
 
-/* Filtro por conteo: el cambio se acepta tras umbral muestras seguidas iguales. */
+/** Filtro por conteo: el cambio se acepta tras umbral muestras seguidas iguales. */
 void boton_atender(boton_t *b) {
     const bool pulsado = leer_pulsado(b);
     if (pulsado == b->presionado) {

@@ -1,0 +1,20 @@
+# Documentacion del firmware del CleanBot. Generar con: doxygen Doxyfile (desde firmware/)
+PROJECT_NAME           = "CleanBot"
+PROJECT_BRIEF          = "Firmware del robot aspirador (Raspberry Pi Pico W, Pico SDK)"
+OUTPUT_DIRECTORY       = doc
+OUTPUT_LANGUAGE        = Spanish
+INPUT                  = README.md apps include src
+FILE_PATTERNS          = *.c *.h *.md
+EXCLUDE                = include/wifi_secrets.h include/wifi_secrets_ejemplo.h include/lwipopts.h
+USE_MDFILE_AS_MAINPAGE = README.md
+OPTIMIZE_OUTPUT_FOR_C  = YES
+JAVADOC_AUTOBRIEF      = YES
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = YES
+SOURCE_BROWSER         = YES
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+CALL_GRAPH             = NO
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = NO

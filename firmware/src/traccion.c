@@ -1,4 +1,6 @@
-/* Subsistema de traccion: TB6612FNG, encoders por IRQ, control PI y atasco. */
+/** @file traccion.c
+ * @brief Subsistema de traccion: TB6612FNG, encoders por IRQ, control PI y atasco.
+ */
 #include "traccion.h"
 #include "config.h"
 
@@ -11,7 +13,7 @@
 #include "hardware/pwm.h"
 #include "hardware/sync.h"
 
-/* Paso de cuadratura segun (estado_ant << 2) | estado_nuevo. */
+/** Paso de cuadratura segun (estado_ant << 2) | estado_nuevo. */
 static const int8_t TABLA_ENC[16] = {
     0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0
 };
@@ -32,7 +34,7 @@ typedef struct {
 
 static motor_t motor_a, motor_b;
 
-/* Unicos datos tocados por las ISR de encoders. */
+/** Unicos datos tocados por las ISR de encoders. */
 static volatile int32_t pulsos_a = 0;
 static volatile int32_t pulsos_b = 0;
 
@@ -57,12 +59,12 @@ static inline void atender_enc(motor_t *m, volatile int32_t *pulsos) {
     m->estado_enc = nuevo;
 }
 
-/* ISR encoder A (GP6/GP7): limpia flancos y actualiza pulsos_a. */
+/** ISR encoder A (GP6/GP7): limpia flancos y actualiza pulsos_a. */
 static void isr_encoder_a(void) {
     atender_enc(&motor_a, &pulsos_a);
 }
 
-/* ISR encoder B (GP2/GP3): limpia flancos y actualiza pulsos_b. */
+/** ISR encoder B (GP2/GP3): limpia flancos y actualiza pulsos_b. */
 static void isr_encoder_b(void) {
     atender_enc(&motor_b, &pulsos_b);
 }
@@ -170,7 +172,7 @@ static float paso_pi(motor_t *m, float meta_rpm, float medida_rpm, float dt) {
     return m->pwm;
 }
 
-/* Encoder o motor invertido: la rueda gira firme al lado contrario de la meta durante 0,3 s. */
+/** Encoder o motor invertido: la rueda gira firme al lado contrario de la meta durante 0,3 s. */
 static bool signo_contrario(motor_t *m, float meta_rpm, float medida_rpm) {
     const bool contrario = (fabsf(meta_rpm) >= ATASCO_META_MIN)
                         && (fabsf(medida_rpm) >= ENCODER_SIGNO_MIN_RPM)
@@ -179,7 +181,7 @@ static bool signo_contrario(motor_t *m, float meta_rpm, float medida_rpm) {
     return m->ticks_signo >= ENCODER_SIGNO_TICKS;
 }
 
-/* Atasco: meta >= ATASCO_META_MIN, PWM >= 70 % y rueda a menos de 5 RPM durante 0,3 s. */
+/** Atasco: meta >= ATASCO_META_MIN, PWM >= 70 % y rueda a menos de 5 RPM durante 0,3 s. */
 static bool verificar_atasco(motor_t *m, float meta_rpm, float medida_rpm) {
     const float meta_abs = fabsf(meta_rpm);
     const float rpm_abs = fabsf(medida_rpm);

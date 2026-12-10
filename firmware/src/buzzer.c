@@ -1,4 +1,6 @@
-/* Subsistema de buzzer (RNF-03): patrones de pitidos segun el modo y las alertas, sin bloquear. */
+/** @file buzzer.c
+ * @brief Subsistema de buzzer (RNF-03): patrones de pitidos segun el modo y las alertas, sin bloquear.
+ */
 #include "buzzer.h"
 #include "config.h"
 
@@ -10,7 +12,7 @@
 #error "El buzzer pasivo comparte bloque PWM con el ventilador: usar otro pin (p. ej. GP20)"
 #endif
 
-#define PWM_TOPE    999u        /* buzzer pasivo: 1000 pasos de ciclo util */
+#define PWM_TOPE    999u        /**< buzzer pasivo: 1000 pasos de ciclo util */
 
 typedef struct {
     uint16_t encendido_ms;
@@ -19,17 +21,17 @@ typedef struct {
     uint16_t pausa_ms;      /* silencio entre rafagas; 0 = suena una sola vez */
 } patron_t;
 
-static const patron_t PATRON_ARRANQUE  = { 120u,   0u, 1u,     0u };   /* empieza a limpiar */
-static const patron_t PATRON_ESCAPE    = { 300u,   0u, 1u,     0u };   /* rebote encerrado: escapa */
-static const patron_t PATRON_SENSOR    = { 100u, 100u, 2u,     0u };   /* fallo el ToF (sigue sin el) o la IMU */
-static const patron_t PATRON_TERMINADO = { 150u, 100u, 3u,     0u };   /* recorrido terminado: 3 pitidos cortos */
-static const patron_t PATRON_SEGURIDAD = { 200u, 200u, 5u,  2000u };   /* vuelco, atasco, encerrado... */
-static const patron_t PATRON_DEPOSITO  = { 600u, 300u, 3u, 10000u };   /* deposito lleno */
+static const patron_t PATRON_ARRANQUE  = { 120u,   0u, 1u,     0u };   /**< empieza a limpiar */
+static const patron_t PATRON_ESCAPE    = { 300u,   0u, 1u,     0u };   /**< rebote encerrado: escapa */
+static const patron_t PATRON_SENSOR    = { 100u, 100u, 2u,     0u };   /**< fallo el ToF (sigue sin el) o la IMU */
+static const patron_t PATRON_TERMINADO = { 150u, 100u, 3u,     0u };   /**< recorrido terminado: 3 pitidos cortos */
+static const patron_t PATRON_SEGURIDAD = { 200u, 200u, 5u,  2000u };   /**< vuelco, atasco, encerrado... */
+static const patron_t PATRON_DEPOSITO  = { 600u, 300u, 3u, 10000u };   /**< deposito lleno */
 
-static const patron_t *patron = NULL;   /* NULL = en silencio */
-static uint8_t  pitidos = 0u;           /* pitidos dados en la rafaga actual */
+static const patron_t *patron = NULL;   /**< NULL = en silencio */
+static uint8_t  pitidos = 0u;           /**< pitidos dados en la rafaga actual */
 static bool     sonando = false;
-static uint32_t restante_ms = 0u;       /* tiempo que le queda al tramo actual */
+static uint32_t restante_ms = 0u;       /**< tiempo que le queda al tramo actual */
 static modo_t   modo_previo = MODO_CALIBRANDO;
 static alerta_t alerta_previa = ALERTA_NINGUNA;
 static uint32_t escapes_previos = 0u;
@@ -71,7 +73,7 @@ void buzzer_iniciar(void) {
     gpio_pull_down(GP_BUZZER);      /* transistor apagado mientras el pin no maneja */
 }
 
-/* Elige el patron cuando cambian el modo, la alerta o el numero de escapes. */
+/** Elige el patron cuando cambian el modo, la alerta o el numero de escapes. */
 static void detectar_eventos(modo_t modo, alerta_t alerta, uint32_t escapes) {
     if (modo != modo_previo) {
         if (modo == MODO_SEGURIDAD) {

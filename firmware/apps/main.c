@@ -1,4 +1,6 @@
-/* Programa principal del CleanBot: Polling + Interrupciones estricto con __wfi(). */
+/** @file main.c
+ * @brief Programa principal del CleanBot: Polling + Interrupciones estricto con __wfi().
+ */
 #include <math.h>
 #include <stdio.h>
 #include "pico/stdlib.h"
@@ -22,26 +24,26 @@
 #define TICKS_WIFI          (WIFI_PERIODO_MS / PERIODO_BASE_MS)
 #define TICKS_TELEMETRIA    (TELEMETRIA_PERIODO_MS / PERIODO_BASE_MS)
 
-/* Unicas variables tocadas por isr_systick. */
+/** Unicas variables tocadas por isr_systick. */
 static volatile uint32_t ticks_5ms = 0u;
 static volatile bool flag_tick_5ms = false;
 
-/* Microinterruptores del parachoques (RF-03). */
+/** Microinterruptores del parachoques (RF-03). */
 static boton_t choque_izq;
 static boton_t choque_der;
 
-/* Banderas de tareas periodicas despachadas desde main. */
+/** Banderas de tareas periodicas despachadas desde main. */
 static bool flag_control = false;
 static bool flag_wifi = false;
 static bool flag_telemetria = false;
 
-/* ISR del SysTick (cada 5 ms): solo cuenta y levanta bandera. */
+/** ISR del SysTick (cada 5 ms): solo cuenta y levanta bandera. */
 static void al_systick(void) {
     ticks_5ms++;
     flag_tick_5ms = true;
 }
 
-/* Informa a navegacion el estado actual del ToF (lectura nueva o vencimiento). */
+/** Informa a navegacion el estado actual del ToF (lectura nueva o vencimiento). */
 static void supervisar_tof(void) {
     tof_info_t t;
     tof_obtener_estado(&t);
@@ -91,7 +93,7 @@ static void atender_tick(void) {
     }
 }
 
-/* Pasa al Wi-Fi las lecturas de los sensores para revisarlos desde el visor. */
+/** Pasa al Wi-Fi las lecturas de los sensores para revisarlos desde el visor. */
 static void informar_sensores(void) {
     imu_estado_t imu;
     imu_obtener_estado(&imu);

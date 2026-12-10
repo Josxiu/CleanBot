@@ -1,4 +1,6 @@
-/* Driver de SysTick por acceso directo a registros del Cortex-M0+. */
+/** @file systick.c
+ * @brief Driver de SysTick por acceso directo a registros del Cortex-M0+.
+ */
 #include "systick.h"
 
 #include <stddef.h>
@@ -41,7 +43,7 @@ void systick_fijar_prioridad(uint8_t prioridad) {
           | ((uint32_t)prioridad << M0PLUS_SHPR3_PRI_15_LSB);
 }
 
-/* Manejador de la excepcion SysTick (simbolo debil del SDK). */
+/** Manejador de la excepcion SysTick (simbolo debil del SDK). */
 void isr_systick(void) {
     systick_callback_t cb = callback;
     if (cb != NULL) {

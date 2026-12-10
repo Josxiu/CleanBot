@@ -1,4 +1,6 @@
-/* Cambio de carril reactivo con ToF (acepta SIN_RETORNO confirmado a marcha reducida). */
+/** @file evasion.c
+ * @brief Cambio de carril reactivo con ToF (acepta SIN_RETORNO confirmado a marcha reducida).
+ */
 #include "evasion.h"
 #include "config.h"
 
@@ -18,7 +20,7 @@ static evasion_accion_t abortar(evasion_t *e) {
     return EV_PARAR;
 }
 
-/* En el primer cambio de carril prueba el lado opuesto antes de terminar el recorrido. */
+/** En el primer cambio de carril prueba el lado opuesto antes de terminar el recorrido. */
 static evasion_accion_t intentar_opuesto(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora) {
     if (e->alternativo) {
         return abortar(e);
@@ -65,7 +67,7 @@ void evasion_reanudar_retorno(evasion_t *e, float rumbo, int sentido, uint64_t a
     cambiar(e, EV_FRENO_RETORNO, ahora, 0u);
 }
 
-/* Dos resultados distintos con permiso, posteriores al asentamiento del giro. */
+/** Dos resultados distintos con permiso, posteriores al asentamiento del giro. */
 static bool confirmar(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora) {
     if (ahora - e->fase_us < EVASION_ASENTAR_US) {
         e->muestra_anterior = t->muestras;

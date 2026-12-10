@@ -21,7 +21,7 @@
 
 #include "pagina_html.h"   /* PAGINA_HTML[]: firmware/web/pagina.html, generado por CMake */
 
-/* Redes y claves en wifi_secrets.h (no se sube a git); ver wifi_secrets_ejemplo.h. */
+/** Redes y claves en wifi_secrets.h (no se sube a git); ver wifi_secrets_ejemplo.h. */
 #if __has_include("wifi_secrets.h")
 #include "wifi_secrets.h"
 #else
@@ -31,12 +31,12 @@
 
 #define HTTP_PUERTO     80u
 #define LLAMADAS_ENVIO  (WIFI_ENVIO_PERIODO_MS / WIFI_PERIODO_MS)
-#define LINEA_MAX       250u    /* el visor lee hasta 256 bytes por paquete */
+#define LINEA_MAX       250u    /**< el visor lee hasta 256 bytes por paquete */
 #define JSON_MAX        640u
-#define CARGA_MAX       4u      /* lo mas largo: M150 */
+#define CARGA_MAX       4u      /**< lo mas largo: M150 */
 #define COLA_ORDENES    8u
-#define CONEXIONES      6u      /* la pagina pide /estado cada 500 ms; varios celulares a la vez */
-#define HTTP_POLL_MAX   10u     /* tcp_poll cada ~1 s: una conexion trabada se aborta a los 10 s */
+#define CONEXIONES      6u      /**< la pagina pide /estado cada 500 ms; varios celulares a la vez */
+#define HTTP_POLL_MAX   10u     /**< tcp_poll cada ~1 s: una conexion trabada se aborta a los 10 s */
 
 typedef struct {
     const char *ssid;
@@ -73,7 +73,7 @@ static ip_addr_t ip_pc;
 static bool hay_pc = false;
 static uint32_t t_pc_ms = 0u;
 static uint32_t seq = 0u;
-static uint32_t ordenes_rechazadas = 0u;   /* ordenes con formato invalido */
+static uint32_t ordenes_rechazadas = 0u;   /**< ordenes con formato invalido */
 static int estado_enlace = CYW43_LINK_DOWN;
 static uint32_t red_actual = 0u;
 
@@ -87,7 +87,7 @@ static uint32_t ahora_ms(void) {
     return to_ms_since_boot(get_absolute_time());
 }
 
-/* Una letra de ORDENES, o M y 2 o 3 digitos de RPM; si cumple, queda en cola para wifi_atender. */
+/** Una letra de ORDENES, o M y 2 o 3 digitos de RPM; si cumple, queda en cola para wifi_atender. */
 static void recibir_orden(const char *carga, uint32_t n) {
     bool valida = (n == 1u && memchr(ORDENES, carga[0], sizeof(ORDENES) - 1u) != NULL);
     if (!valida && n >= 3u && n <= CARGA_MAX && carga[0] == 'M') {
@@ -108,7 +108,7 @@ static void recibir_orden(const char *carga, uint32_t n) {
     cola_n++;
 }
 
-/* Ejecuta las ordenes encoladas por los callbacks de UDP y HTTP. */
+/** Ejecuta las ordenes encoladas por los callbacks de UDP y HTTP. */
 static void ejecutar_ordenes(void) {
     while (cola_n > 0u) {
         const orden_t o = cola[cola_ini];
@@ -130,7 +130,7 @@ static void ejecutar_ordenes(void) {
     }
 }
 
-/* seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,
+/** seq,t_ms,x_mm,y_mm,yaw_deg,modo,alerta,meta_a,rpm_a,meta_b,rpm_b,pwm_a,pwm_b,
  * tof_mm,tof,borde,succion,succion_permitida,vel,choque,inclinacion,imu_fallos,pausa,
  * rumbo_meta,rutina,imu_muestras,ordenes_rechazadas (27 campos, la linea de trayectoria_udp.py). */
 static int armar_linea(char *linea, size_t tam) {
@@ -153,7 +153,7 @@ static int armar_linea(char *linea, size_t tam) {
                     (unsigned long)sensores.imu_muestras, (unsigned long)ordenes_rechazadas);
 }
 
-/* Mismos campos en JSON, con las claves que lee pagina.html. */
+/** Mismos campos en JSON, con las claves que lee pagina.html. */
 static int armar_json(char *json, size_t tam) {
     traccion_estado_t tr;
     traccion_obtener_estado(&tr);
@@ -181,7 +181,7 @@ static bool pc_activo(void) {
     return hay_pc && (ahora_ms() - t_pc_ms) < WIFI_PC_VIGENTE_MS;
 }
 
-/* Manda la linea al PC del ultimo "hola" o, sin PC, a la difusion de la red (ej. 192.168.137.255). */
+/** Manda la linea al PC del ultimo "hola" o, sin PC, a la difusion de la red (ej. 192.168.137.255). */
 static void enviar_trayectoria(void) {
     char linea[LINEA_MAX];
     const int n = armar_linea(linea, sizeof(linea));
@@ -207,7 +207,7 @@ static void enviar_trayectoria(void) {
     pbuf_free(p);
 }
 
-/* Cualquier paquete al 5006 marca al PC como vigente; "orden:<carga>" ademas trae una orden. */
+/** Cualquier paquete al 5006 marca al PC como vigente; "orden:<carga>" ademas trae una orden. */
 static void al_recibir_udp(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *origen, u16_t puerto) {
     (void)arg;
     (void)pcb;
@@ -236,7 +236,7 @@ static void liberar_conexion(conexion_t *c) {
     c->pcb = NULL;
 }
 
-/* Cierra la conexion; si lwIP no puede, la aborta (devuelve ERR_ABRT para el callback). */
+/** Cierra la conexion; si lwIP no puede, la aborta (devuelve ERR_ABRT para el callback). */
 static err_t cerrar_conexion(conexion_t *c) {
     struct tcp_pcb *pcb = c->pcb;
     liberar_conexion(c);
@@ -252,7 +252,7 @@ static err_t cerrar_conexion(conexion_t *c) {
     return ERR_OK;
 }
 
-/* Escribe lo que quepa del cuerpo en flash (sin copiar); el resto sigue en al_enviar_tcp. */
+/** Escribe lo que quepa del cuerpo en flash (sin copiar); el resto sigue en al_enviar_tcp. */
 static err_t seguir_enviando(conexion_t *c) {
     while (c->restante > 0u) {
         uint32_t n = tcp_sndbuf(c->pcb);
@@ -288,7 +288,7 @@ static err_t al_enviar_tcp(void *arg, struct tcp_pcb *pcb, u16_t len) {
     return ERR_OK;
 }
 
-/* Arma la cabecera y el cuerpo; textos cortos se copian, la pagina sale de flash por tramos. */
+/** Arma la cabecera y el cuerpo; textos cortos se copian, la pagina sale de flash por tramos. */
 static err_t responder(conexion_t *c, const char *tipo, const uint8_t *cuerpo, uint32_t n_cuerpo, bool copiar) {
     char cab[160];
     const int n_cab = snprintf(cab, sizeof(cab),
@@ -314,7 +314,7 @@ static err_t responder(conexion_t *c, const char *tipo, const uint8_t *cuerpo, u
     return seguir_enviando(c);
 }
 
-/* Lee la ruta de "GET /ruta HTTP/1.1" y responde una sola vez por conexion. */
+/** Lee la ruta de "GET /ruta HTTP/1.1" y responde una sola vez por conexion. */
 static err_t al_recibir_tcp(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) {
     conexion_t *c = (conexion_t *)arg;
     if (p == NULL) {
@@ -353,7 +353,7 @@ static err_t al_recibir_tcp(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_
     return responder(c, "text/html; charset=utf-8", PAGINA_HTML, (uint32_t)sizeof(PAGINA_HTML), false);
 }
 
-/* lwIP ya libero el pcb (reset o error): solo se libera la ranura. */
+/** lwIP ya libero el pcb (reset o error): solo se libera la ranura. */
 static void al_fallar_tcp(void *arg, err_t err) {
     (void)err;
     if (arg != NULL) {
@@ -361,7 +361,7 @@ static void al_fallar_tcp(void *arg, err_t err) {
     }
 }
 
-/* Cada ~1 s: reintenta escribir y aborta la conexion si lleva 10 s sin avanzar. */
+/** Cada ~1 s: reintenta escribir y aborta la conexion si lleva 10 s sin avanzar. */
 static err_t al_sondear_tcp(void *arg, struct tcp_pcb *pcb) {
     conexion_t *c = (conexion_t *)arg;
     if (++c->polls >= HTTP_POLL_MAX) {
@@ -408,7 +408,7 @@ static void conectar(void) {
     cyw43_arch_wifi_connect_async(r->ssid, r->clave, auth);
 }
 
-/* Informa por USB los cambios del enlace y prende el LED de la placa al conectar. */
+/** Informa por USB los cambios del enlace y prende el LED de la placa al conectar. */
 static void revisar_enlace(int nuevo) {
     if (nuevo == estado_enlace) {
         return;

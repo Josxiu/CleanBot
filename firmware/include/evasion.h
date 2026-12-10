@@ -2,7 +2,7 @@
 #define EVASION_H
 #include "obstaculo.h"
 
-/* Entrada de navegación: una instantánea del ToF, sin dependencia del SDK. */
+/** Entrada de navegación: una instantánea del ToF, sin dependencia del SDK. */
 typedef struct {
     tof_estado_t estado;
     bool valida, permiso;
@@ -28,17 +28,17 @@ typedef struct {
     unsigned libres;
 } evasion_t;
 
-/* Inicia el cambio de carril desde rumbo planeado; permitir_alternativo prueba el otro lado si falla. */
+/** Inicia el cambio de carril desde rumbo planeado; permitir_alternativo prueba el otro lado si falla. */
 void evasion_iniciar(evasion_t *e, float rumbo, int sentido,
                      bool permitir_alternativo, uint64_t ahora);
-/* Retoma un cambio de carril pausado antes de completar el paso lateral. */
+/** Retoma un cambio de carril pausado antes de completar el paso lateral. */
 void evasion_reanudar_lateral(evasion_t *e, float rumbo, int sentido,
                               bool alternativo, float recorrido, uint64_t ahora);
-/* Retoma un cambio de carril pausado tras completar el paso lateral. */
+/** Retoma un cambio de carril pausado tras completar el paso lateral. */
 void evasion_reanudar_retorno(evasion_t *e, float rumbo, int sentido, uint64_t ahora);
-/* ds es el avance de odometria del ultimo paso; cero en supervision rapida. */
+/** ds es el avance de odometria del ultimo paso; cero en supervision rapida. */
 evasion_accion_t evasion_atender(evasion_t *e, const navegacion_tof_t *t,
                                  float ds, uint64_t ahora);
-/* Pasa a verificacion cuando el giro en curso llega a su objetivo. */
+/** Pasa a verificacion cuando el giro en curso llega a su objetivo. */
 void evasion_giro_terminado(evasion_t *e, const navegacion_tof_t *t, uint64_t ahora);
 #endif

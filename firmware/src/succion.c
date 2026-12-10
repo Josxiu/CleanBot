@@ -1,4 +1,6 @@
-/* Subsistema de succion: ventilador por PWM en GP_SUCCION con transistor (RF-06 la apaga en seguridad). */
+/** @file succion.c
+ * @brief Subsistema de succion: ventilador por PWM en GP_SUCCION con transistor (RF-06 la apaga en seguridad).
+ */
 #include "succion.h"
 #include "config.h"
 
@@ -6,12 +8,12 @@
 #include "hardware/clocks.h"
 #include "hardware/pwm.h"
 
-#define PWM_TOPE    4999u       /* 5000 pasos de ciclo util */
+#define PWM_TOPE    4999u       /**< 5000 pasos de ciclo util */
 
-static bool permitida = true;   /* al arrancar prende sola cuando el robot empiece a limpiar */
+static bool permitida = true;   /**< al arrancar prende sola cuando el robot empiece a limpiar */
 static bool encendida = false;
 static bool andaba = false;
-static uint32_t inicio_ms = 0u; /* momento en que empezo a andar */
+static uint32_t inicio_ms = 0u; /**< momento en que empezo a andar */
 
 static void fijar(bool prender) {
     encendida = prender;

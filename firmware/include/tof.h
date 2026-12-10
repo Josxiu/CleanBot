@@ -1,4 +1,6 @@
-/* Servicio de distancia ToF VL53L0X: orquesta distancia.c, obstaculo.c y GP8 por IRQ. */
+/** @file tof.h
+ * @brief Servicio de distancia ToF VL53L0X: orquesta distancia.c, obstaculo.c y GP8 por IRQ.
+ */
 #ifndef CLEANBOT_TOF_H
 #define CLEANBOT_TOF_H
 
@@ -6,7 +8,7 @@
 #include "obstaculo.h"
 #include "hardware/i2c.h"
 
-/* Bandera levantada por isr_tof_gpio (GP8, flanco de bajada). */
+/** Bandera levantada por isr_tof_gpio (GP8, flanco de bajada). */
 extern volatile bool flag_tof_dato;
 
 typedef struct {
@@ -25,19 +27,19 @@ typedef struct {
     const char  *motivo;
 } tof_info_t;
 
-/* Inicializa una sola vez dentro de iniciar() (puede bloquear). */
+/** Inicializa una sola vez dentro de iniciar() (puede bloquear). */
 bool tof_iniciar(const tof_config_t *config);
 
-/* Atiende las banderas flag_tof_i2c y flag_tof_dato sin bloquear (desde main). */
+/** Atiende las banderas flag_tof_i2c y flag_tof_dato sin bloquear (desde main). */
 void tof_atender(void);
 
-/* Comprueba vencimiento (150 ms) y respaldo por nivel de GP8 sin bloquear. */
+/** Comprueba vencimiento (150 ms) y respaldo por nivel de GP8 sin bloquear. */
 void tof_vigilar(void);
 
-/* Consulta el permiso frontal actual. */
+/** Consulta el permiso frontal actual. */
 bool tof_puede_avanzar(void);
 
-/* Copia la telemetria del sensor desde main. */
+/** Copia la telemetria del sensor desde main. */
 void tof_obtener_estado(tof_info_t *out);
 
 #endif /* CLEANBOT_TOF_H */

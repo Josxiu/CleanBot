@@ -1,4 +1,6 @@
-/* Subsistema IMU: MPU-6500 (WHO_AM_I = 0x70) en I2C1 por IRQ sin bit-banging. */
+/** @file imu.c
+ * @brief Subsistema IMU: MPU-6500 (WHO_AM_I = 0x70) en I2C1 por IRQ sin bit-banging.
+ */
 #include "imu.h"
 #include "config.h"
 
@@ -8,7 +10,7 @@
 #include "hardware/i2c.h"
 #include "hardware/irq.h"
 
-/* Registros del MPU-6500 */
+/** Registros del MPU-6500 */
 #define REG_SMPLRT_DIV      0x19u
 #define REG_CONFIG          0x1Au
 #define REG_GYRO_CONFIG     0x1Bu
@@ -18,28 +20,28 @@
 #define REG_PWR_MGMT_1      0x6Bu
 #define REG_WHO_AM_I        0x75u
 
-#define SENS_ACEL           16384.0f    /* LSB/g para +-2 g */
-#define SENS_GIRO           65.5f       /* LSB/(grados/s) para +-500 grados/s */
+#define SENS_ACEL           16384.0f    /**< LSB/g para +-2 g */
+#define SENS_GIRO           65.5f       /**< LSB/(grados/s) para +-500 grados/s */
 #define N_BYTES             14u
-#define IMU_REPETIDAS_MAX   3u          /* 3 lecturas iguales seguidas (>= 15 ms): sensor congelado */
+#define IMU_REPETIDAS_MAX   3u          /**< 3 lecturas iguales seguidas (>= 15 ms): sensor congelado */
 
 volatile bool flag_imu_lista = false;
 
 static bool ocupado = false;
-static bool abortada = false;           /* la lectura en curso se aborto por trabada */
+static bool abortada = false;           /**< la lectura en curso se aborto por trabada */
 static bool hay_anterior = false;
 static uint32_t t_pedido_us = 0u;
 static uint32_t t_anterior_us = 0u;
-static uint8_t b_anterior[N_BYTES];     /* ultima lectura distinta */
-static uint32_t repetidas = 0u;         /* lecturas seguidas iguales a b_anterior */
+static uint8_t b_anterior[N_BYTES];     /**< ultima lectura distinta */
+static uint32_t repetidas = 0u;         /**< lecturas seguidas iguales a b_anterior */
 
 static imu_estado_t est;
 static float bias_gx = 0.0f, bias_gy = 0.0f;
 static float delta_yaw_acum = 0.0f;
-static uint32_t frescas_acum = 0u;      /* muestras integradas desde imu_tomar_delta_yaw */
+static uint32_t frescas_acum = 0u;      /**< muestras integradas desde imu_tomar_delta_yaw */
 static uint32_t cont_vuelco = 0u;
 
-/* Acumuladores de calibracion en reposo */
+/** Acumuladores de calibracion en reposo */
 static uint32_t calib_n = 0u;
 static double calib_sg[3];
 static double calib_sg2[3];
@@ -66,7 +68,7 @@ static void angulos_de_acel(float ax, float ay, float az, float *roll, float *pi
     *pitch = atan2f(-ax, sqrtf(ay * ay + az * az)) * GRADOS_POR_RAD;
 }
 
-/* ISR de I2C1: limpia STOP_DET y TX_ABRT y levanta la bandera sin bucles. */
+/** ISR de I2C1: limpia STOP_DET y TX_ABRT y levanta la bandera sin bucles. */
 static void isr_i2c(void) {
     i2c_hw_t *hw = i2c_get_hw(BUS_I2C);
     (void)hw->clr_tx_abrt;
@@ -178,7 +180,7 @@ bool imu_iniciar(void) {
     return true;
 }
 
-/* Vacia la FIFO RX para que no se mezclen bytes de una lectura con los de otra. */
+/** Vacia la FIFO RX para que no se mezclen bytes de una lectura con los de otra. */
 static void vaciar_rx(i2c_hw_t *hw) {
     while (hw->rxflr > 0u) {
         (void)hw->data_cmd;

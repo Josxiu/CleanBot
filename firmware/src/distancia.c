@@ -1,4 +1,6 @@
-/* Driver VL53L0X: inicializacion (Adafruit 2017 / Pololu 2017-2022) e I2C0 por IRQ. */
+/** @file distancia.c
+ * @brief Driver VL53L0X: inicializacion (Adafruit 2017 / Pololu 2017-2022) e I2C0 por IRQ.
+ */
 #include "distancia.h"
 #include "config.h"
 
@@ -22,7 +24,7 @@ typedef enum {
     I2C_FASE_LIMPIANDO
 } i2c_fase_t;
 
-/* Banderas compartidas con isr_i2c_tof. */
+/** Banderas compartidas con isr_i2c_tof. */
 volatile bool flag_tof_i2c = false;
 static volatile bool tof_i2c_aborto = false;
 
@@ -30,7 +32,7 @@ static i2c_inst_t *bus_activo = NULL;
 static i2c_fase_t fase_i2c = I2C_FASE_LIBRE;
 static uint64_t t_inicio_us = 0u;
 
-/* --- I2C bloqueante: usado exclusivamente dentro de distancia_iniciar() --- */
+/** --- I2C bloqueante: usado exclusivamente dentro de distancia_iniciar() --- */
 
 static bool leer_init(distancia_t *d, uint8_t reg, uint8_t *datos, size_t n) {
     if (i2c_write_timeout_us(d->bus, TOF_ADDR, &reg, 1, true, IO_US) != 1) {
@@ -132,7 +134,7 @@ static bool calibrar(distancia_t *d, uint8_t cfg_val, uint8_t vhv) {
     return w(d, 0x00, 0);
 }
 
-/* Tabla de ajustes internos del fabricante VL53L0X. */
+/** Tabla de ajustes internos del fabricante VL53L0X. */
 static const par_t AJUSTES[] = {
     {0xFF, 1}, {0x00, 0}, {0xFF, 0}, {0x09, 0}, {0x10, 0}, {0x11, 0}, {0x24, 1}, {0x25, 0xFF}, {0x75, 0},
     {0xFF, 1}, {0x4E, 0x2C}, {0x48, 0}, {0x30, 0x20}, {0xFF, 0}, {0x30, 9}, {0x54, 0}, {0x31, 4}, {0x32, 3},
@@ -173,7 +175,7 @@ static bool presupuesto(distancia_t *d) {
     return w16(d, 0x71, codificar(final_mclks));
 }
 
-/* --- ISR de I2C0: sin bucles, enclava TX_ABRT y levanta flag_tof_i2c --- */
+/** --- ISR de I2C0: sin bucles, enclava TX_ABRT y levanta flag_tof_i2c --- */
 
 static void isr_i2c_tof(void) {
     i2c_hw_t *hw = i2c_get_hw(bus_activo);
