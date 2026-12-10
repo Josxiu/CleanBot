@@ -179,7 +179,7 @@
 #define BORDE_GIRO_DEG          60.0f   /* giro alejandose del lado con vacio */
 #define BORDE_GIRO_AMBOS_DEG    150.0f  /* vacio en ambos sensores (borde de frente) */
 #define BORDE_EVASION_TIMEOUT_MS 8000u  /* duracion maxima de una evasion */
-#define BORDE_MAX_EVASIONES     5u      /* evasiones seguidas antes de pasar a seguridad */
+#define BORDE_MAX_EVASIONES     8u      /* choques, bordes o atascos seguidos sin avanzar antes de seguridad */
 #define BORDE_REARME_MM         300.0f  /* avance que reinicia el conteo de evasiones seguidas */
 
 /* --- Parachoques (RF-03): 2 microinterruptores frontales, entre el pin y GND --- */

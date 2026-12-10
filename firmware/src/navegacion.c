@@ -184,6 +184,7 @@ static void actualizar_kalman_y_pose(float ds_a, float ds_b, float d_yaw_imu_deg
 static void reiniciar_borde(void);
 static void pausar(void);
 static void iniciar_retirada(bool choque, unsigned lado);
+static void atender_atasco(void);
 
 /* Supervisión rápida: detiene tracción y succión de inmediato (RF-06 < 1 s) y limpia estado. */
 void navegacion_fallo(alerta_t alerta) {
@@ -502,7 +503,7 @@ void navegacion_supervisar_tof(const navegacion_tof_t *t, uint64_t ahora_us) {
         return;
     }
     if (traccion_hay_atasco()) {
-        navegacion_fallo(ALERTA_ATASCO);
+        atender_atasco();
         return;
     }
     if (traccion_signo_incorrecto()) {
@@ -593,6 +594,7 @@ static unsigned bd_lado = 0u;           /* bits de borde_lado_t: lados del vacio
 static float    bd_rumbo_plan = 0.0f;   /* rumbo de la rutina al detectar el vacio */
 static uint32_t bd_tiempo_ms = 0u;      /* duracion de la evasion actual */
 static uint32_t bd_seguidas = 0u;       /* evasiones sin avanzar BORDE_REARME_MM entre ellas */
+static bool     bd_por_atasco = false;  /* la retirada en curso la pidio un atasco */
 static float    bd_avance_mm = 0.0f;    /* avance acumulado desde la ultima evasion */
 static evasion_fase_t bd_fase_ev = EV_INACTIVA; /* fase del cambio de carril que interrumpio la retirada */
 
@@ -618,7 +620,7 @@ static void iniciar_retirada(bool choque, unsigned lado) {
     reiniciar_giro();
     (void)borde_consumir_evento();              /* descarta vacio pendiente viejo; el actual lo vigila ejecutar_retirada */
     if (++bd_seguidas > BORDE_MAX_EVASIONES) {
-        navegacion_fallo(choque ? ALERTA_CHOQUE : ALERTA_BORDE);
+        navegacion_fallo(bd_por_atasco ? ALERTA_ATASCO : (choque ? ALERTA_CHOQUE : ALERTA_BORDE));
         return;
     }
     if (!en_retirada()) {
@@ -638,6 +640,21 @@ static void iniciar_retirada(bool choque, unsigned lado) {
     rumbo_meta_deg = est.yaw_deg;               /* retrocede en linea recta, sin girar */
     est.modo = choque ? MODO_CHOQUE : MODO_BORDE;
     comandar_recto(-VEL_RETROCESO_RPM);
+}
+
+/* Atasco (RF-06): para de inmediato; andando en una rutina, retrocede y gira para zafarse
+ * como ante un choque de frente; tras BORDE_MAX_EVASIONES seguidas sin avanzar, seguridad. */
+static void atender_atasco(void) {
+    traccion_detener();
+    succion_atender(false);
+    if (rutina == RUTINA_NINGUNA || !navegacion_andando(est.modo)) {
+        navegacion_fallo(ALERTA_ATASCO);
+        return;
+    }
+    traccion_limpiar_atasco();
+    bd_por_atasco = true;
+    iniciar_retirada(true, (unsigned)BORDE_IZQ | (unsigned)BORDE_DER);
+    bd_por_atasco = false;
 }
 
 /* Giro tras la retirada: se aleja del lado tocado (+ izquierda, - derecha). */
@@ -1208,7 +1225,7 @@ void navegacion_atender(void) {
         return;
     }
     if (tr.atasco) {
-        navegacion_fallo(ALERTA_ATASCO);
+        atender_atasco();
         return;
     }
     if (tr.signo_incorrecto) {
