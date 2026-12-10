@@ -116,7 +116,7 @@
 #define PA01_DISTANCIA_MM       2000.0f /* recorrido recto de 2 m para PA-01 (RF-01) */
 #define CARRIL_LARGO_MM         2000.0f /* largo fijo de carril cuando el ToF esta inactivo */
 #define CARRIL_TOPE_TOF_MM      5000.0f /* tope de seguridad pared a pared con ToF activo */
-#define CARRIL_PASO_MM          200.0f
+#define CARRIL_PASO_MM          40.0f   /* menor que la franja de succion (48 mm): las pasadas se traslapan */
 #define ZZ_BLOQUEOS_A_REBOTE    3u      /* bloqueos seguidos de los dos lados: pasa a rebote */
 #define DEPOSITO_TIEMPO_MAX_S   900u    /* 15 min de operacion para aviso de deposito lleno (pruebas) */
 
